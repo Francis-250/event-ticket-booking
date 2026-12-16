@@ -97,6 +97,26 @@ Errors always use the same shape:
 Dates and timestamps must include a timezone. Prices are decimal strings in
 responses (for example `"5000.00"`) and use currency `RWF` by default.
 
+## Bookings
+
+`POST /api/v1/bookings` locks the requested ticket types, checks the sales
+window, availability and per-booking limit, then reserves the tickets.
+Paid bookings start as `pending` and hold seats for `BOOKING_HOLD_MINUTES`
+(10 by default). Expired holds are released automatically whenever bookings
+are read or changed. Free bookings are confirmed immediately.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/bookings \
+  -H "Authorization: Bearer <access_token>" \
+  -H 'Content-Type: application/json' \
+  -d '{"event_id":"<uuid>","items":[{"ticket_type_id":"<uuid>","quantity":2}]}'
+```
+
+- `GET /api/v1/bookings` lists your bookings, optionally filtered by `status`.
+- `GET /api/v1/bookings/{id}` returns one of your bookings.
+- `POST /api/v1/bookings/{id}/cancel` cancels before the event starts, releases
+  the seats, cancels tickets and refunds a successful payment.
+
 ## Project layout
 
 ```text

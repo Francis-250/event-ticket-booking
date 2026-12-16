@@ -237,3 +237,28 @@ def create_ticket_type(client: TestClient, token: str, event_id: str, **override
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def booking_payload(event_id: str, ticket_type_id: str, quantity: int = 1) -> dict:
+    return {
+        "event_id": event_id,
+        "items": [{"ticket_type_id": ticket_type_id, "quantity": quantity}],
+    }
+
+
+def create_booking(
+    client: TestClient,
+    token: str,
+    event_id: str,
+    ticket_type_id: str,
+    quantity: int = 1,
+    *,
+    expected_status: int = 201,
+) -> dict:
+    response = client.post(
+        "/api/v1/bookings",
+        json=booking_payload(event_id, ticket_type_id, quantity),
+        headers=auth_headers(token),
+    )
+    assert response.status_code == expected_status, response.text
+    return response.json()

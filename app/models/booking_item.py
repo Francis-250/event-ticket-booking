@@ -43,3 +43,11 @@ class BookingItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     booking: Mapped[Booking] = relationship(back_populates="items")
     ticket_type: Mapped[TicketType] = relationship(back_populates="booking_items")
     tickets: Mapped[list[Ticket]] = relationship(back_populates="booking_item")
+
+    @property
+    def ticket_type_name(self) -> str:
+        return self.ticket_type.name
+
+    @property
+    def subtotal(self) -> Decimal:
+        return self.unit_price * self.quantity
