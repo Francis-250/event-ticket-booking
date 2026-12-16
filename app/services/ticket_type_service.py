@@ -72,12 +72,17 @@ def create_ticket_type(
 
 
 def update_ticket_type(
-    db: Session, ticket_type_id: UUID, user: User, payload: TicketTypeUpdate
+    db: Session,
+    ticket_type_id: UUID,
+    user: User,
+    payload: TicketTypeUpdate,
+    *,
+    event_id: UUID | None = None,
 ) -> TicketType:
     ticket_type = db.scalar(
         select(TicketType).where(TicketType.id == ticket_type_id).with_for_update()
     )
-    if ticket_type is None:
+    if ticket_type is None or (event_id is not None and ticket_type.event_id != event_id):
         raise APIError(404, "Ticket type not found", code="ticket_type_not_found")
     event = get_event_or_404(db, ticket_type.event_id)
     ensure_can_manage(event, user)
@@ -121,11 +126,13 @@ def update_ticket_type(
     return ticket_type
 
 
-def delete_ticket_type(db: Session, ticket_type_id: UUID, user: User) -> None:
+def delete_ticket_type(
+    db: Session, ticket_type_id: UUID, user: User, *, event_id: UUID | None = None
+) -> None:
     ticket_type = db.scalar(
         select(TicketType).where(TicketType.id == ticket_type_id).with_for_update()
     )
-    if ticket_type is None:
+    if ticket_type is None or (event_id is not None and ticket_type.event_id != event_id):
         raise APIError(404, "Ticket type not found", code="ticket_type_not_found")
     event = get_event_or_404(db, ticket_type.event_id)
     ensure_can_manage(event, user)

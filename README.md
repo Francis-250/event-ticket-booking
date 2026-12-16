@@ -1,7 +1,24 @@
 # Event Ticket Booking API
 
-A REST API for browsing events, booking tickets, paying online and checking in
-attendees. Built with FastAPI, SQLAlchemy 2.0, PostgreSQL, Alembic and Pydantic v2.
+A production-style REST API for discovering events, booking tickets, paying
+online and checking attendees in. Built with **FastAPI**, **SQLAlchemy 2.0**,
+**PostgreSQL**, **Alembic**, **Pydantic v2**, JWT authentication and Argon2
+password hashing.
+
+## Features
+
+- **Attendees** browse published events, book tickets, pay, view/cancel their
+  bookings and download their ticket codes.
+- **Organizers** create and manage their own events and ticket types, view
+  per-event sales summaries and check in tickets.
+- **Admins** manage all events, categories, users and roles.
+- Public registration creates attendee accounts only. Admins promote users to
+  organizer.
+- Transactional seat reservation with row locking, 10-minute holds and
+  idempotent expiry.
+- Mock payment provider behind a `PaymentProvider` interface, ready for an MTN
+  MoMo implementation. Payments use an `Idempotency-Key` header.
+- Consistent error envelope, pagination and decimal-safe money handling.
 
 ## Requirements
 
@@ -17,14 +34,13 @@ attendees. Built with FastAPI, SQLAlchemy 2.0, PostgreSQL, Alembic and Pydantic 
    createdb event_booking
    ```
 
-2. Copy the environment template and adjust it:
+2. Create your environment file and set at least `DATABASE_URL` and
+   `SECRET_KEY`:
 
    ```bash
    cp .env.example .env
+   openssl rand -hex 32   # copy the output into SECRET_KEY
    ```
-
-   Set `DATABASE_URL` to your PostgreSQL connection string and replace
-   `SECRET_KEY` with a long random value (for example `openssl rand -hex 32`).
 
 3. Install dependencies and apply migrations:
 
@@ -33,77 +49,120 @@ attendees. Built with FastAPI, SQLAlchemy 2.0, PostgreSQL, Alembic and Pydantic 
    uv run alembic upgrade head
    ```
 
-4. Run the development server:
+4. Optional — load development users and sample events:
+
+   ```bash
+   uv run python -m scripts.seed
+   ```
+
+5. Run the API:
 
    ```bash
    uv run fastapi dev app/main.py
    ```
 
-   API docs: <http://127.0.0.1:8000/docs>
+   Interactive docs: <http://127.0.0.1:8000/docs>
+
+### Seed accounts (development only)
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `admin@example.com` | `Admin123!` |
+| Organizer | `organizer@example.com` | `Organizer123!` |
+| Attendee | `attendee@example.com` | `Attendee123!` |
+
+Override the seed values with the `SEED_*` environment variables. The seed
+script is idempotent and never resets passwords of existing accounts.
+
+## Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `APP_NAME` | Event Ticket Booking | Application title |
+| `API_V1_PREFIX` | `/api/v1` | API prefix |
+| `CORS_ORIGINS` | empty | Comma-separated allowed origins |
+| `DATABASE_URL` | local Postgres URL | SQLAlchemy sync PostgreSQL URL |
+| `SECRET_KEY` | **required** | JWT signing secret |
+| `ALGORITHM` | `HS256` | JWT algorithm |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
+| `BOOKING_HOLD_MINUTES` | `10` | Pending booking hold |
+| `PAYMENT_PROVIDER` | `mock` | Provider key |
+| `SEED_*` | dev defaults | Seed account credentials |
+
+Secrets are read from the environment (or `.env`) and `.env` is gitignored.
 
 ## Tests
 
-Tests use a separate PostgreSQL database named `<DATABASE_URL database>_test`
-(for example `event_booking_test`). It is created automatically if needed.
+Tests run against PostgreSQL. They use `<database>_test` derived from
+`DATABASE_URL` (for example `event_booking_test`), and create that database
+automatically if your Postgres user has permission.
 
 ```bash
 uv run pytest
 ```
 
-## Authentication
+Set `TEST_DATABASE_URL` to use an explicit test database. The suite covers
+authentication and role guards, event and ticket-type rules, booking expiry,
+concurrent booking of the last ticket, duplicate payments, expired payments,
+refunds, event cancellation, ticket listing, permissions and double check-in.
 
-Register creates **attendee** accounts only. Admins can promote users to
-organizer with `PATCH /api/v1/users/{id}/role`.
+## API overview
 
-```bash
-# Register
-curl -X POST http://127.0.0.1:8000/api/v1/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"full_name":"Alice","email":"alice@example.com","password":"password123"}'
+All endpoints are under `/api/v1`. Send access tokens as
+`Authorization: Bearer <token>`.
 
-# Login (returns an access token and a rotating refresh token)
-curl -X POST http://127.0.0.1:8000/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"alice@example.com","password":"password123"}'
+### Authentication and users
 
-# Current user
-curl http://127.0.0.1:8000/api/v1/auth/me \
-  -H "Authorization: Bearer <access_token>"
-```
+| Method | Path | Access |
+| --- | --- | --- |
+| POST | `/auth/register` | Public (attendee only) |
+| POST | `/auth/login` | Public |
+| POST | `/auth/refresh` | Refresh token |
+| POST | `/auth/logout` | Refresh token |
+| GET | `/auth/me` | Authenticated |
+| GET | `/users` | Admin |
+| GET | `/users/{id}` | Admin |
+| PATCH | `/users/{id}/role` | Admin |
+| PATCH | `/users/{id}/active` | Admin |
 
-Access tokens are short-lived JWTs. Refresh tokens are opaque, stored hashed,
-rotated on every use and revoked on logout or account deactivation. Send
-`{"refresh_token": "..."}` to `/auth/refresh` and `/auth/logout`.
+### Catalog and events
 
-Errors always use the same shape:
+| Method | Path | Access |
+| --- | --- | --- |
+| GET | `/categories` | Public |
+| POST / PATCH / DELETE | `/categories` | Admin |
+| GET | `/events` | Public |
+| GET | `/events/mine` | Organizer / admin |
+| GET | `/events/{slug}` | Public (drafts: owner/admin; UUID also accepted) |
+| POST | `/events` | Organizer / admin |
+| PATCH | `/events/{id}` | Owner / admin |
+| POST | `/events/{id}/publish` | Owner / admin |
+| POST | `/events/{id}/cancel` | Owner / admin |
+| GET | `/events/{id}/sales` | Owner / admin |
+| GET | `/events/{id}/ticket-types` | Public (drafts: owner/admin) |
+| POST | `/events/{id}/ticket-types` | Owner / admin |
+| PATCH / DELETE | `/ticket-types/{id}` | Owner / admin |
 
-```json
-{"error": {"code": "conflict", "message": "Human readable message", "details": null}}
-```
+`GET /events` supports `page`, `page_size`, `search`, `city`, `category`
+(slug), `category_id`, `date_from` and `date_to`. A ticket type cannot be
+deleted once it has sold or reserved tickets.
 
-## Events and ticket types
+### Bookings, payments and tickets
 
-- `GET /api/v1/categories` is public; create, update and delete require an admin.
-- `GET /api/v1/events` lists published events with `page`, `page_size`,
-  `search`, `city`, `category` (slug), `date_from` and `date_to` filters.
-- `GET /api/v1/events/{slug}` returns an event with its ticket types.
-- Organizers create drafts with `POST /api/v1/events`, publish with
-  `POST /api/v1/events/{id}/publish` and cancel with
-  `POST /api/v1/events/{id}/cancel`. `GET /api/v1/events/mine` lists their events.
-- Ticket types live under `/api/v1/events/{id}/ticket-types` for list/create and
-  `/api/v1/ticket-types/{id}` for update/delete. A ticket type that has sold or
-  reserved tickets cannot be deleted.
+| Method | Path | Access |
+| --- | --- | --- |
+| POST | `/bookings` | Authenticated |
+| GET | `/bookings` | Own (admin can view any by id) |
+| GET | `/bookings/{id}` | Owner / admin |
+| POST | `/bookings/{id}/cancel` | Owner / admin |
+| POST | `/bookings/{id}/pay` | Booking owner, requires `Idempotency-Key` |
+| GET | `/payments/{id}` | Owner / admin |
+| GET | `/tickets` | Own tickets |
+| GET | `/tickets/{id}` | Owner / admin |
+| POST | `/tickets/check-in` | Event organizer / admin |
 
-Dates and timestamps must include a timezone. Prices are decimal strings in
-responses (for example `"5000.00"`) and use currency `RWF` by default.
-
-## Bookings
-
-`POST /api/v1/bookings` locks the requested ticket types, checks the sales
-window, availability and per-booking limit, then reserves the tickets.
-Paid bookings start as `pending` and hold seats for `BOOKING_HOLD_MINUTES`
-(10 by default). Expired holds are released automatically whenever bookings
-are read or changed. Free bookings are confirmed immediately.
+Example booking:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/bookings \
@@ -112,70 +171,75 @@ curl -X POST http://127.0.0.1:8000/api/v1/bookings \
   -d '{"event_id":"<uuid>","items":[{"ticket_type_id":"<uuid>","quantity":2}]}'
 ```
 
-- `GET /api/v1/bookings` lists your bookings, optionally filtered by `status`.
-- `GET /api/v1/bookings/{id}` returns one of your bookings.
-- `POST /api/v1/bookings/{id}/cancel` cancels before the event starts, releases
-  the seats, cancels tickets and refunds a successful payment.
-
-## Payments and tickets
-
-Pay a pending booking with the `Idempotency-Key` header. The same key always
-returns the same payment without charging twice; reusing it for another booking
-returns `409`.
+Example payment (same key returns the same payment, never a second charge):
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/bookings/<booking_id>/pay \
   -H "Authorization: Bearer <access_token>" \
   -H "Idempotency-Key: 8f6c2f0a-..."
-
-curl http://127.0.0.1:8000/api/v1/payments/<payment_id> \
-  -H "Authorization: Bearer <access_token>"
 ```
 
-Payments go through the `PaymentProvider` interface. The bundled
-`MockPaymentProvider` always succeeds; set `PAYMENT_PROVIDER=mock` (default).
-An MTN MoMo provider can implement the same interface later.
+## Booking and payment rules
 
-When a payment succeeds, the booking is confirmed and one ticket is generated
-per reserved seat. Only confirmed bookings have tickets.
+- `quantity_sold` counts both reserved (pending) and paid tickets.
+- Booking creation runs in one transaction: the event is share-locked, ticket
+  types are locked with `SELECT ... FOR UPDATE` in ID order, the sales window,
+  availability and `max_per_booking` are checked, then quantities are reserved.
+- Pending bookings hold seats for `BOOKING_HOLD_MINUTES`. Expiry is processed
+  transactionally and releases each booking's seats exactly once.
+- Free bookings (total `0.00`) are confirmed immediately.
+- Tickets exist only for confirmed bookings.
+- Expired or cancelled bookings can never be paid or confirmed.
+- Cancellation is allowed until the event starts. It releases seats, cancels
+  tickets and refunds successful payments.
+- Cancelling an event cancels its bookings, cancels tickets and refunds paid
+  bookings atomically.
+- Check-in is allowed once per ticket, only for that event's organizer or an
+  admin. Ticket codes are random 32-character hex strings.
+- Money is stored as `NUMERIC(12,2)` and serialised as decimal strings.
 
-- `GET /api/v1/tickets` lists your tickets (filter by `status` or `event_id`).
-- `GET /api/v1/tickets/{id}` returns one of your tickets.
-- `POST /api/v1/tickets/check-in` with `{"code":"..."}` checks a ticket in.
-  Only the event's organizer or an admin may do this, and each ticket can be
-  checked in once.
+## Error format
 
-Cancelling a booking or an event releases seats, cancels tickets and marks a
-successful payment as refunded through the provider.
+```json
+{
+  "error": {
+    "code": "insufficient_tickets",
+    "message": "Not enough Regular tickets available",
+    "details": {"ticket_type_id": "...", "requested": 4, "available": 2}
+  }
+}
+```
+
+Validation failures return `422` with a `validation_error` code and a list of
+field errors. Authorization, not-found and conflict failures use `401`,
+`403`, `404` and `409`.
 
 ## Project layout
 
 ```text
 app/
-├── core/       # Settings and security helpers
+├── core/       # Settings, security, dependencies, error handling
 ├── db/         # SQLAlchemy base, engine, session dependency
 ├── models/     # SQLAlchemy ORM models
 ├── routers/    # Thin HTTP endpoint modules
 ├── schemas/    # Pydantic request/response models
-├── services/   # Business logic
-├── utils/      # Shared helpers
+├── services/   # Business logic and payment provider interface
+├── utils/      # JWT and slug helpers
 └── main.py     # FastAPI application entry point
 migrations/     # Alembic environment and migrations
+scripts/        # Development seed script
 tests/          # Pytest suite
 ```
 
-## Migrations
-
-After changing a model, generate and review a migration:
+## Migrations and code quality
 
 ```bash
+# After changing models
 uv run alembic revision --autogenerate -m "describe change"
 uv run alembic upgrade head
-```
+uv run alembic downgrade -1
 
-## Code quality
-
-```bash
+# Formatting and linting
 uv run ruff format .
 uv run ruff check .
 ```

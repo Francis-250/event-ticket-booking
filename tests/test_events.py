@@ -116,6 +116,10 @@ def test_create_event_draft_and_visibility(
     assert published_detail.status_code == 200
     assert published_detail.json()["status"] == "published"
 
+    by_id = client.get(f"/api/v1/events/{event['id']}")
+    assert by_id.status_code == 200
+    assert by_id.json()["slug"] == event["slug"]
+
     again = client.post(
         f"/api/v1/events/{event['id']}/publish", headers=auth_headers(organizer_token)
     )
@@ -234,6 +238,10 @@ def test_event_filters_and_pagination(
     by_category = client.get("/api/v1/events", params={"category": "music"})
     assert by_category.json()["total"] == 1
     assert by_category.json()["items"][0]["id"] == first["id"]
+
+    by_category_id = client.get("/api/v1/events", params={"category_id": music["id"]})
+    assert by_category_id.json()["total"] == 1
+    assert by_category_id.json()["items"][0]["id"] == first["id"]
 
     by_date = client.get(
         "/api/v1/events",
@@ -407,8 +415,24 @@ def test_ticket_type_update_and_delete(
     )
     assert in_use.status_code == 409
 
+    nested_update = client.patch(
+        f"/api/v1/events/{event['id']}/ticket-types/{regular['id']}",
+        json={"price": "7500.00"},
+        headers=auth_headers(organizer_token),
+    )
+    assert nested_update.status_code == 200
+    assert nested_update.json()["price"] == "7500.00"
+
+    wrong_event = client.patch(
+        f"/api/v1/events/{uuid4()}/ticket-types/{regular['id']}",
+        json={"price": "1.00"},
+        headers=auth_headers(organizer_token),
+    )
+    assert wrong_event.status_code == 404
+
     deleted = client.delete(
-        f"/api/v1/ticket-types/{regular['id']}", headers=auth_headers(organizer_token)
+        f"/api/v1/events/{event['id']}/ticket-types/{regular['id']}",
+        headers=auth_headers(organizer_token),
     )
     assert deleted.status_code == 204
 

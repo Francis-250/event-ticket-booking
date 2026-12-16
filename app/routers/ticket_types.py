@@ -52,3 +52,29 @@ def delete_ticket_type(
     organizer: User = Depends(require_organizer),
 ) -> None:
     ticket_type_service.delete_ticket_type(db, ticket_type_id, organizer)
+
+
+@router.patch("/events/{event_id}/ticket-types/{ticket_type_id}", response_model=TicketTypeRead)
+def update_ticket_type_nested(
+    event_id: UUID,
+    ticket_type_id: UUID,
+    payload: TicketTypeUpdate,
+    db: Session = Depends(get_db),
+    organizer: User = Depends(require_organizer),
+) -> TicketType:
+    return ticket_type_service.update_ticket_type(
+        db, ticket_type_id, organizer, payload, event_id=event_id
+    )
+
+
+@router.delete(
+    "/events/{event_id}/ticket-types/{ticket_type_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_ticket_type_nested(
+    event_id: UUID,
+    ticket_type_id: UUID,
+    db: Session = Depends(get_db),
+    organizer: User = Depends(require_organizer),
+) -> None:
+    ticket_type_service.delete_ticket_type(db, ticket_type_id, organizer, event_id=event_id)

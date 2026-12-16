@@ -35,6 +35,15 @@ def get_event_by_slug(db: Session, slug: str) -> Event:
     return event
 
 
+def get_event_by_identifier(db: Session, identifier: str) -> Event:
+    """Resolve an event by slug, falling back to its UUID for clients that prefer IDs."""
+    try:
+        event_id = UUID(identifier)
+    except ValueError:
+        return get_event_by_slug(db, identifier)
+    return get_event_or_404(db, event_id)
+
+
 def ensure_can_manage(event: Event, user: User) -> None:
     if user.role == UserRole.ADMIN:
         return
@@ -55,6 +64,7 @@ def _base_filters(
     search: str | None,
     city: str | None,
     category: str | None,
+    category_id: UUID | None,
     date_from: datetime | None,
     date_to: datetime | None,
 ) -> list:
@@ -73,6 +83,8 @@ def _base_filters(
         filters.append(func.lower(Event.city) == city.strip().lower())
     if category:
         filters.append(Category.slug == category.strip().lower())
+    if category_id is not None:
+        filters.append(Event.category_id == category_id)
     if date_from is not None:
         filters.append(Event.starts_at >= date_from)
     if date_to is not None:
@@ -88,6 +100,7 @@ def list_public_events(
     search: str | None = None,
     city: str | None = None,
     category: str | None = None,
+    category_id: UUID | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
 ) -> tuple[list[Event], int]:
@@ -97,6 +110,7 @@ def list_public_events(
             search=search,
             city=city,
             category=category,
+            category_id=category_id,
             date_from=date_from,
             date_to=date_to,
         )

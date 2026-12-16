@@ -10,7 +10,7 @@ from app.schemas.event import EventSummary
 
 class BookingItemCreate(BaseModel):
     ticket_type_id: UUID
-    quantity: int = Field(gt=0, le=100)
+    quantity: int = Field(gt=0)
 
     model_config = ConfigDict(extra="forbid")
 

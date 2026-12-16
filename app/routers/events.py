@@ -11,7 +11,8 @@ from app.models import Event, User
 from app.models.enums import EventStatus
 from app.schemas.common import Page, paginate
 from app.schemas.event import EventCreate, EventDetail, EventSummary, EventUpdate
-from app.services import event_service
+from app.schemas.sales import EventSalesSummary
+from app.services import event_service, sales_service
 
 router = APIRouter()
 
@@ -24,6 +25,7 @@ def list_events(
     search: Annotated[str | None, Query(max_length=200)] = None,
     city: Annotated[str | None, Query(max_length=120)] = None,
     category: Annotated[str | None, Query(max_length=140)] = None,
+    category_id: UUID | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
 ) -> Page[EventSummary]:
@@ -34,6 +36,7 @@ def list_events(
         search=search,
         city=city,
         category=category,
+        category_id=category_id,
         date_from=date_from,
         date_to=date_to,
     )
@@ -58,13 +61,13 @@ def list_my_events(
     )
 
 
-@router.get("/{slug}", response_model=EventDetail)
+@router.get("/{identifier}", response_model=EventDetail)
 def get_event(
-    slug: str,
+    identifier: str,
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_user),
 ) -> Event:
-    event = event_service.get_event_by_slug(db, slug)
+    event = event_service.get_event_by_identifier(db, identifier)
     event_service.ensure_can_view(event, current_user)
     return event
 
@@ -86,6 +89,15 @@ def update_event(
     organizer: User = Depends(require_organizer),
 ) -> Event:
     return event_service.update_event(db, event_id, organizer, payload)
+
+
+@router.get("/{event_id}/sales", response_model=EventSalesSummary)
+def get_event_sales(
+    event_id: UUID,
+    db: Session = Depends(get_db),
+    organizer: User = Depends(require_organizer),
+) -> EventSalesSummary:
+    return sales_service.event_sales_summary(db, event_id, organizer)
 
 
 @router.post("/{event_id}/publish", response_model=EventDetail)
