@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    environment: str = "development"
     app_name: str = "Event Ticket Booking"
     api_v1_prefix: str = "/api/v1"
     cors_origins: str = ""

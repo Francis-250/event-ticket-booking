@@ -25,7 +25,7 @@ from app.schemas.category import CategoryRead
 from app.services import llm_service
 from app.services.event_service import ensure_can_manage, get_event_or_404
 
-CONCERT_CATEGORY_SLUG = "concerts"
+CONCERT_CATEGORY_SLUG = "concert"
 MAX_CANDIDATES = 30
 MAX_DESCRIPTION_CHARS = 400
 MAX_REASON_CHARS = 300

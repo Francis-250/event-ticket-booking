@@ -107,6 +107,7 @@ def test_check_in_permissions(
         headers=auth_headers(attendee_token),
     )
     assert attendee_attempt.status_code == 403
+    assert attendee_attempt.json()["error"]["code"] == "forbidden"
 
     from app.models.enums import UserRole
 
@@ -118,6 +119,7 @@ def test_check_in_permissions(
         headers=auth_headers(other_token),
     )
     assert other_attempt.status_code == 403
+    assert other_attempt.json()["error"]["code"] == "not_event_owner"
 
     admin_attempt = client.post(
         "/api/v1/tickets/check-in",

@@ -14,6 +14,13 @@ def _ensure_timezone(value: datetime | None) -> datetime | None:
     return value
 
 
+def _clean_required(value: str, label: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError(f"{label} must not be blank")
+    return cleaned
+
+
 class EventCreate(BaseModel):
     category_id: UUID
     title: str = Field(min_length=2, max_length=250)
@@ -25,6 +32,11 @@ class EventCreate(BaseModel):
     banner_url: str | None = Field(default=None, max_length=500)
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("title", "description", "venue", "city")
+    @classmethod
+    def clean_text(cls, value: str) -> str:
+        return _clean_required(value, "text")
 
     @field_validator("starts_at", "ends_at")
     @classmethod
@@ -49,6 +61,11 @@ class EventUpdate(BaseModel):
     banner_url: str | None = Field(default=None, max_length=500)
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("title", "description", "venue", "city")
+    @classmethod
+    def clean_optional_text(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_required(value, "text")
 
     @field_validator("starts_at", "ends_at")
     @classmethod

@@ -11,6 +11,13 @@ def _ensure_timezone(value: datetime | None) -> datetime | None:
     return value
 
 
+def _clean_name(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("name must not be blank")
+    return cleaned
+
+
 class TicketTypeCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
@@ -21,6 +28,11 @@ class TicketTypeCreate(BaseModel):
     sales_end_at: datetime
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        return _clean_name(value)
 
     @field_validator("sales_start_at", "sales_end_at")
     @classmethod
@@ -49,6 +61,11 @@ class TicketTypeUpdate(BaseModel):
     sales_end_at: datetime | None = None
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_name(value)
 
     @field_validator("sales_start_at", "sales_end_at")
     @classmethod

@@ -52,11 +52,21 @@ password hashing.
    uv run alembic upgrade head
    ```
 
-4. Optional — load development users, sample events and upcoming concerts:
+4. Optional — load the deterministic development dataset (idempotent; refuses to
+   run when `ENVIRONMENT` is `production`/`prod`):
 
    ```bash
    uv run python -m scripts.seed
    ```
+
+   The seed creates 8 users (1 admin, 2 organizers, 5 attendees), 4 categories
+   (Concert, Conference, Sports, Theatre), 12 Rwandan events (upcoming
+   published concerts plus draft, cancelled, completed and free events), 22
+   ticket types (including sold-out and last-seat inventory), 12 bookings in
+   every status with payments and tickets, and recomputes `quantity_sold` from
+   pending and confirmed bookings. Running it again updates rows in place
+   without duplicating them. See [TESTING.md](TESTING.md) for the full test
+   workflow.
 
 5. Run the API:
 
@@ -72,15 +82,23 @@ password hashing.
 | --- | --- | --- |
 | Admin | `admin@example.com` | `Admin123!` |
 | Organizer | `organizer@example.com` | `Organizer123!` |
-| Attendee | `attendee@example.com` | `Attendee123!` |
+| Organizer | `organizer2@example.com` | `Organizer123!` |
+| Attendee | `attendee1@example.com` | `Attendee123!` |
+| Attendee | `attendee2@example.com` | `Attendee123!` |
+| Attendee | `attendee3@example.com` | `Attendee123!` |
+| Attendee | `attendee4@example.com` | `Attendee123!` |
+| Attendee | `attendee5@example.com` | `Attendee123!` |
 
-Override the seed values with the `SEED_*` environment variables. The seed
-script is idempotent and never resets passwords of existing accounts.
+The seed is deterministic and matches existing rows by natural keys (email,
+category name, event slug, ticket-type name, booking reference, idempotency
+key, ticket code); it never resets passwords of existing accounts. The script
+refuses to run when `ENVIRONMENT` is `production` or `prod`.
 
 ## Environment variables
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `ENVIRONMENT` | `development` | Set to `production` to block the dev seed |
 | `APP_NAME` | Event Ticket Booking | Application title |
 | `API_V1_PREFIX` | `/api/v1` | API prefix |
 | `CORS_ORIGINS` | empty | Comma-separated allowed origins |
@@ -102,7 +120,6 @@ script is idempotent and never resets passwords of existing accounts.
 | `LLM_MAX_RETRIES` | `1` | SDK-level retries |
 | `AI_RATE_LIMIT_REQUESTS` | `10` | AI requests per user |
 | `AI_RATE_LIMIT_WINDOW_SECONDS` | `60` | AI rate-limit window |
-| `SEED_*` | dev defaults | Seed account credentials |
 
 Secrets are read from the environment (or `.env`) and `.env` is gitignored.
 `.env.example` only contains a placeholder key.
@@ -121,6 +138,21 @@ Set `TEST_DATABASE_URL` to use an explicit test database. The suite covers
 authentication and role guards, event and ticket-type rules, booking expiry,
 concurrent booking of the last ticket, duplicate payments, expired payments,
 refunds, event cancellation, ticket listing, permissions and double check-in.
+`tests/test_seed.py` verifies the seed dataset, idempotency and production
+refusal.
+
+End-to-end HTTP tests run against a separate throwaway database (derived from
+`DATABASE_URL` with an `_e2e` suffix, or `E2E_DATABASE_URL`), migrate and
+seed it, start the API and exercise every operation in `/openapi.json` with
+`httpx`:
+
+```bash
+uv run python -m scripts.e2e_test
+```
+
+The AI success calls hit the configured LLM once per endpoint; failure cases
+use a local OpenAI-compatible stub. See [TESTING.md](TESTING.md) for the
+endpoint-by-endpoint results and curl examples.
 
 AI tests call a mocked LLM: candidate filtering and the 30-candidate cap,
 database-sourced output, unknown event IDs, no candidates, invalid JSON and
@@ -240,7 +272,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/ai/event-description \
 
 How the AI layer behaves:
 
-- Recommendations filter first in PostgreSQL: `concerts` category, published,
+- Recommendations filter first in PostgreSQL: `concert` category, published,
   upcoming, on sale and in stock, plus `city`, `max_price`, `date_from` and
   `date_to`. At most 30 candidates go to the model. The attendee's confirmed
   bookings are included as a taste signal (titles and categories only).

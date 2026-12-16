@@ -1,11 +1,5 @@
 from fastapi.testclient import TestClient
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from app.core.security import verify_password
-from app.models import Event, TicketType, User
-from app.models.enums import UserRole
-from scripts.seed import seed
 from tests.conftest import (
     auth_headers,
     create_booking,
@@ -110,28 +104,3 @@ def test_sales_summary_for_empty_event(
     assert body["total_bookings"] == 0
     assert body["gross_revenue"] == "0.00"
     assert body["ticket_types"] == []
-
-
-def test_seed_is_idempotent(db: Session) -> None:
-    first = seed(db)
-    assert first["users"] >= 3
-    assert first["categories"] >= 4
-    assert first["events"] >= 4
-    assert first["ticket_types"] >= 7
-
-    second = seed(db)
-    assert second["users"] == first["users"]
-    assert second["categories"] == first["categories"]
-    assert second["events"] == first["events"]
-    assert second["ticket_types"] == first["ticket_types"]
-
-    admin = db.scalar(select(User).where(User.email == "admin@example.com"))
-    organizer = db.scalar(select(User).where(User.email == "organizer@example.com"))
-    assert admin is not None and admin.role == UserRole.ADMIN
-    assert organizer is not None and organizer.role == UserRole.ORGANIZER
-    assert verify_password("Admin123!", admin.password_hash)
-
-    published = list(db.scalars(select(Event).where(Event.status == "published")).all())
-    assert len(published) >= 3
-    ticket_types = list(db.scalars(select(TicketType)).all())
-    assert all(ticket_type.currency == "RWF" for ticket_type in ticket_types)

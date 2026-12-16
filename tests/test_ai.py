@@ -49,7 +49,7 @@ def fake_llm(monkeypatch):
 
 @pytest.fixture
 def concert_category(client: TestClient, admin_token: str) -> dict:
-    return create_category(client, admin_token, "Concerts")
+    return create_category(client, admin_token, "Concert")
 
 
 def _create_concert(
@@ -171,7 +171,7 @@ def test_recommendations_use_database_data_and_drop_unknown_ids(
     assert item["event"]["min_price"] == "7000.00"
     assert item["event"]["currency"] == "RWF"
     assert item["event"]["available_tickets"] == 50
-    assert item["event"]["category"]["name"] == "Concerts"
+    assert item["event"]["category"]["name"] == "Concert"
     assert item["reason"] == "Live jazz matches your taste."
 
     assert len(calls) == 1
@@ -214,7 +214,7 @@ def test_recommendations_use_past_bookings_as_taste_signal(
         headers=auth_headers(attendee_token),
     )
     assert response.status_code == 200, response.text
-    assert "Past Jazz Gala (Concerts)" in calls[0]["user"]
+    assert "Past Jazz Gala (Concert)" in calls[0]["user"]
     assert "taste-key" not in calls[0]["user"]
 
 

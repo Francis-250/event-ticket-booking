@@ -79,6 +79,12 @@ def check_in_ticket(db: Session, code: str, user: User) -> Ticket:
     if item is None or booking is None or event is None:
         raise APIError(404, "Ticket not found", code="ticket_not_found")
 
+    if user.role == UserRole.ATTENDEE:
+        raise APIError(
+            403,
+            "Attendees cannot check in tickets",
+            code="forbidden",
+        )
     if user.role != UserRole.ADMIN and event.organizer_id != user.id:
         raise APIError(
             403,
