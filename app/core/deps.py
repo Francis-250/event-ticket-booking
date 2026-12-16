@@ -1,0 +1,55 @@
+import uuid
+from collections.abc import Callable
+
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from app.core.errors import APIError
+from app.db.session import get_db
+from app.models import User
+from app.models.enums import UserRole
+from app.utils.jwt import decode_access_token
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise APIError(
+            401,
+            "Authentication required",
+            code="unauthorized",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    payload = decode_access_token(credentials.credentials)
+    try:
+        user_id = uuid.UUID(str(payload["sub"]))
+    except (ValueError, KeyError) as exc:
+        raise APIError(401, "Invalid token", code="invalid_token") from exc
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise APIError(401, "Invalid token", code="invalid_token")
+    if not user.is_active:
+        raise APIError(403, "User account is disabled", code="inactive_user")
+    return user
+
+
+def require_roles(*roles: UserRole) -> Callable[..., User]:
+    def dependency(user: User = Depends(get_current_user)) -> User:
+        if user.role not in roles:
+            raise APIError(
+                403, "You do not have permission to perform this action", code="forbidden"
+            )
+        return user
+
+    return dependency
+
+
+require_admin = require_roles(UserRole.ADMIN)
+require_organizer = require_roles(UserRole.ORGANIZER, UserRole.ADMIN)

@@ -50,6 +50,37 @@ Tests use a separate PostgreSQL database named `<DATABASE_URL database>_test`
 uv run pytest
 ```
 
+## Authentication
+
+Register creates **attendee** accounts only. Admins can promote users to
+organizer with `PATCH /api/v1/users/{id}/role`.
+
+```bash
+# Register
+curl -X POST http://127.0.0.1:8000/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"full_name":"Alice","email":"alice@example.com","password":"password123"}'
+
+# Login (returns an access token and a rotating refresh token)
+curl -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"alice@example.com","password":"password123"}'
+
+# Current user
+curl http://127.0.0.1:8000/api/v1/auth/me \
+  -H "Authorization: Bearer <access_token>"
+```
+
+Access tokens are short-lived JWTs. Refresh tokens are opaque, stored hashed,
+rotated on every use and revoked on logout or account deactivation. Send
+`{"refresh_token": "..."}` to `/auth/refresh` and `/auth/logout`.
+
+Errors always use the same shape:
+
+```json
+{"error": {"code": "conflict", "message": "Human readable message", "details": null}}
+```
+
 ## Project layout
 
 ```text

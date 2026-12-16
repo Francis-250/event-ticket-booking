@@ -2,9 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.core.errors import register_exception_handlers
 from app.routers.router import api_router
 
 app = FastAPI(title=settings.app_name)
+register_exception_handlers(app)
+
 if settings.cors_origin_list:
     app.add_middleware(
         CORSMiddleware,

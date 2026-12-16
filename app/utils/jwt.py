@@ -1,34 +1,34 @@
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from fastapi import HTTPException, status
 from jose import JWTError, jwt
 
 from app.core.config import settings
+from app.core.errors import APIError
 
 
-def create_access_token(data: dict) -> str:
-    """Create a signed JWT with a unique ID so it can be revoked on logout."""
-    to_encode = data.copy()
+def create_access_token(subject: str, role: str) -> str:
+    """Create a signed access JWT for a user."""
     now = datetime.now(UTC)
-    expire = now + timedelta(minutes=settings.access_token_expire_minutes)
-    to_encode.update({"exp": expire, "iat": now, "jti": uuid.uuid4().hex})
-    return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
+    payload = {
+        "sub": subject,
+        "role": role,
+        "type": "access",
+        "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
+        "iat": now,
+        "jti": uuid.uuid4().hex,
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm=settings.algorithm)
 
 
-def verify_access_token(token: str) -> dict:
-    """Decode and validate a JWT, returning its payload or raising 401."""
+def decode_access_token(token: str) -> dict[str, Any]:
+    """Decode an access JWT or raise a 401 API error."""
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
     except JWTError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token",
-        ) from exc
+        raise APIError(401, "Invalid or expired token", code="invalid_token") from exc
 
-    if not payload.get("sub"):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token",
-        )
+    if not payload.get("sub") or payload.get("type") != "access":
+        raise APIError(401, "Invalid token", code="invalid_token")
     return payload
