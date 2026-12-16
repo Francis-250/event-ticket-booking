@@ -21,7 +21,9 @@ async def generate_response(payload: PromptRequest) -> PromptResponse:
         raise HTTPException(status_code=503, detail="OPENAI_API_KEY is not configured")
     try:
         async with AsyncOpenAI(api_key=settings.openai_api_key) as client:
-            result = await client.responses.create(model=settings.openai_model, input=payload.prompt)
+            result = await client.responses.create(
+                model=settings.openai_model, input=payload.prompt
+            )
     except APIError as exc:
         raise HTTPException(status_code=502, detail="OpenAI request failed") from exc
     return PromptResponse(response=result.output_text)

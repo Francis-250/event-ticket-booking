@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "FastAPI Starter"
+    app_name: str = "Event Ticket Booking"
     api_v1_prefix: str = "/api/v1"
     cors_origins: str = ""
     database_url: str = "sqlite:///./app.db"
@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     secret_key: str = "change-this-secret-key-before-deploying"
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 7
+    booking_hold_minutes: int = 10
+    payment_provider: str = "mock"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_tls: bool = True

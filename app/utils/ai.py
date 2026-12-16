@@ -16,9 +16,7 @@ async def generate_text(prompt: str, *, system_prompt: str | None = None) -> str
     if not prompt.strip():
         raise ValueError("prompt must not be empty")
     if len(prompt) > settings.llm_max_question_length:
-        raise ValueError(
-            f"prompt must be at most {settings.llm_max_question_length} characters"
-        )
+        raise ValueError(f"prompt must be at most {settings.llm_max_question_length} characters")
 
     messages = [
         {"role": "system", "content": system_prompt or settings.llm_system_prompt},
