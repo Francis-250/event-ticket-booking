@@ -13,6 +13,7 @@ dependencies = [
     "psycopg[binary]>=3.3.10",
     "pwdlib[argon2]>=0.4.2",
     "email-validator>=2.4.0",
+    "openai>=3.71.0",
 ]
 
 [dependency-groups]

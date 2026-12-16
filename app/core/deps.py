@@ -9,6 +9,7 @@ from app.core.errors import APIError
 from app.db.session import get_db
 from app.models import User
 from app.models.enums import UserRole
+from app.services.ai_rate_limit import ai_rate_limiter
 from app.utils.jwt import decode_access_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -70,3 +71,10 @@ def require_roles(*roles: UserRole) -> Callable[..., User]:
 
 require_admin = require_roles(UserRole.ADMIN)
 require_organizer = require_roles(UserRole.ORGANIZER, UserRole.ADMIN)
+require_attendee = require_roles(UserRole.ATTENDEE)
+
+
+def rate_limit_ai(user: User = Depends(get_current_user)) -> User:
+    """Apply the per-user AI quota and return the authenticated user."""
+    ai_rate_limiter.check(str(user.id))
+    return user

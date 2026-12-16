@@ -18,6 +18,9 @@ password hashing.
   idempotent expiry.
 - Mock payment provider behind a `PaymentProvider` interface, ready for an MTN
   MoMo implementation. Payments use an `Idempotency-Key` header.
+- **AI helpers**: concert recommendations from live inventory, event Q&A
+  grounded in one event's data, and description drafts for organizers. The LLM
+  only ranks or drafts; it never books, pays or writes to the database.
 - Consistent error envelope, pagination and decimal-safe money handling.
 
 ## Requirements
@@ -35,7 +38,7 @@ password hashing.
    ```
 
 2. Create your environment file and set at least `DATABASE_URL` and
-   `SECRET_KEY`:
+   `SECRET_KEY` (add `LLM_API_KEY` to enable the AI endpoints):
 
    ```bash
    cp .env.example .env
@@ -49,7 +52,7 @@ password hashing.
    uv run alembic upgrade head
    ```
 
-4. Optional — load development users and sample events:
+4. Optional — load development users, sample events and upcoming concerts:
 
    ```bash
    uv run python -m scripts.seed
@@ -88,9 +91,21 @@ script is idempotent and never resets passwords of existing accounts.
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
 | `BOOKING_HOLD_MINUTES` | `10` | Pending booking hold |
 | `PAYMENT_PROVIDER` | `mock` | Provider key |
+| `LLM_API_KEY` | empty | Groq API key; AI endpoints return `503` when unset |
+| `LLM_BASE_URL` | `https://api.groq.com/openai/v1` | OpenAI-compatible endpoint |
+| `LLM_MODEL` | `openai/gpt-oss-20b` | Chat completion model |
+| `LLM_MAX_TOKENS` | `1500` | Completion token budget |
+| `LLM_SYSTEM_PROMPT` | `You are a helpful assistant.` | Prefix for every system message |
+| `LLM_MAX_QUESTION_LENGTH` | `4000` | Maximum free-text input length |
+| `LLM_REASONING_EFFORT` | `low` | Reasoning effort sent to the provider |
+| `LLM_TIMEOUT_SECONDS` | `30` | Per-request timeout |
+| `LLM_MAX_RETRIES` | `1` | SDK-level retries |
+| `AI_RATE_LIMIT_REQUESTS` | `10` | AI requests per user |
+| `AI_RATE_LIMIT_WINDOW_SECONDS` | `60` | AI rate-limit window |
 | `SEED_*` | dev defaults | Seed account credentials |
 
 Secrets are read from the environment (or `.env`) and `.env` is gitignored.
+`.env.example` only contains a placeholder key.
 
 ## Tests
 
@@ -106,6 +121,10 @@ Set `TEST_DATABASE_URL` to use an explicit test database. The suite covers
 authentication and role guards, event and ticket-type rules, booking expiry,
 concurrent booking of the last ticket, duplicate payments, expired payments,
 refunds, event cancellation, ticket listing, permissions and double check-in.
+
+AI tests call a mocked LLM: candidate filtering and the 30-candidate cap,
+database-sourced output, unknown event IDs, no candidates, invalid JSON and
+retry, role permissions, free-text limits, rate limiting and provider failures.
 
 ## API overview
 
@@ -179,6 +198,73 @@ curl -X POST http://127.0.0.1:8000/api/v1/bookings/<booking_id>/pay \
   -H "Idempotency-Key: 8f6c2f0a-..."
 ```
 
+## AI features
+
+The AI endpoints require a `LLM_API_KEY`. They use the OpenAI SDK pointed at
+`LLM_BASE_URL` (Groq by default) and call `chat.completions.create` with the
+configured model, token budget and reasoning effort. Requests time out after
+`LLM_TIMEOUT_SECONDS` and use limited SDK retries.
+
+| Method | Path | Access |
+| --- | --- | --- |
+| POST | `/ai/recommendations` | Attendee |
+| POST | `/ai/events/{event_id}/ask` | Attendee (published events) |
+| POST | `/ai/event-description` | Event owner organizer / admin |
+
+Recommendations:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/ai/recommendations \
+  -H "Authorization: Bearer <attendee_token>" \
+  -H 'Content-Type: application/json' \
+  -d '{"preferences":"live jazz, good seats","city":"Kigali","max_price":"20000.00","limit":5}'
+```
+
+Event Q&A:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/ai/events/<event_id>/ask \
+  -H "Authorization: Bearer <attendee_token>" \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"When does it start and are tickets still available?"}'
+```
+
+Description draft (never saved — update the event separately):
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/ai/event-description \
+  -H "Authorization: Bearer <organizer_token>" \
+  -H 'Content-Type: application/json' \
+  -d '{"event_id":"<event_uuid>","tone":"exciting","notes":"Mention the local lineup"}'
+```
+
+How the AI layer behaves:
+
+- Recommendations filter first in PostgreSQL: `concerts` category, published,
+  upcoming, on sale and in stock, plus `city`, `max_price`, `date_from` and
+  `date_to`. At most 30 candidates go to the model. The attendee's confirmed
+  bookings are included as a taste signal (titles and categories only).
+- With no candidates, the endpoint returns an empty list and never calls the LLM.
+- The model returns only event IDs and reasons. Unknown IDs are dropped, and
+  titles, prices, dates and availability always come from the database.
+- Event Q&A uses one published event's description, venue, dates and ticket
+  data. If the data does not contain the answer, the response says so with
+  `"answered": false`.
+- Description drafts return a suggested title and description and do not modify
+  the event.
+- Replies are requested as JSON and validated with Pydantic; an invalid reply is
+  retried once, then rejected with `502`.
+- User text, event descriptions and notes are treated as untrusted data, not
+  instructions. Emails, phone numbers and other personal data are never sent to
+  the model.
+- Free-text inputs longer than `LLM_MAX_QUESTION_LENGTH` return `422`.
+- Each user gets `AI_RATE_LIMIT_REQUESTS` requests per
+  `AI_RATE_LIMIT_WINDOW_SECONDS` (default 10 per minute). Extra requests get
+  `429` with a `Retry-After` header.
+- Provider errors, timeouts and empty replies return `502`
+  (`llm_unavailable`, `llm_timeout`, `llm_empty_response`); a missing key
+  returns `503` (`llm_not_configured`).
+
 ## Booking and payment rules
 
 - `quantity_sold` counts both reserved (pending) and paid tickets.
@@ -223,7 +309,7 @@ app/
 ├── models/     # SQLAlchemy ORM models
 ├── routers/    # Thin HTTP endpoint modules
 ├── schemas/    # Pydantic request/response models
-├── services/   # Business logic and payment provider interface
+├── services/   # Business logic, payment provider and LLM services
 ├── utils/      # JWT and slug helpers
 └── main.py     # FastAPI application entry point
 migrations/     # Alembic environment and migrations

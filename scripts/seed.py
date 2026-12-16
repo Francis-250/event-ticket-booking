@@ -37,6 +37,22 @@ SAMPLE_TICKET_TYPES = {
         ("Regular", Decimal("8000.00"), 500, 6),
         ("VIP", Decimal("25000.00"), 100, 2),
     ],
+    "Intore Live in Concert": [
+        ("Regular", Decimal("12000.00"), 400, 4),
+        ("VIP", Decimal("35000.00"), 80, 2),
+    ],
+    "Rwanda Gospel Choir Concert": [
+        ("Regular", Decimal("10000.00"), 300, 4),
+        ("Premium", Decimal("25000.00"), 60, 2),
+    ],
+    "Akagera Sounds Festival": [
+        ("Day Pass", Decimal("15000.00"), 500, 4),
+        ("Weekend Pass", Decimal("35000.00"), 150, 2),
+    ],
+    "Nyamirambo Jazz Evening": [
+        ("Regular", Decimal("8000.00"), 120, 4),
+        ("Front Row", Decimal("20000.00"), 30, 2),
+    ],
 }
 
 
@@ -158,6 +174,7 @@ def seed(db: Session) -> dict[str, int]:
     technology = _seed_category(db, "Technology")
     sports = _seed_category(db, "Sports")
     arts = _seed_category(db, "Arts")
+    concerts = _seed_category(db, "Concerts")
 
     events = [
         _seed_event(
@@ -203,6 +220,62 @@ def seed(db: Session) -> dict[str, int]:
             city="Kigali",
             starts_at=now + timedelta(days=45),
             status=EventStatus.DRAFT,
+        ),
+        _seed_event(
+            db,
+            organizer=organizer,
+            category=concerts,
+            title="Intore Live in Concert",
+            description=(
+                "Traditional Intore drummers and dancers share the stage with "
+                "contemporary Rwandan musicians for one night at BK Arena."
+            ),
+            venue="BK Arena",
+            city="Kigali",
+            starts_at=now + timedelta(days=18),
+            status=EventStatus.PUBLISHED,
+        ),
+        _seed_event(
+            db,
+            organizer=organizer,
+            category=concerts,
+            title="Rwanda Gospel Choir Concert",
+            description=(
+                "An evening of gospel music with the Rwanda Gospel Choir and "
+                "guest soloists from across the region."
+            ),
+            venue="Kigali Convention Centre",
+            city="Kigali",
+            starts_at=now + timedelta(days=26),
+            status=EventStatus.PUBLISHED,
+        ),
+        _seed_event(
+            db,
+            organizer=organizer,
+            category=concerts,
+            title="Akagera Sounds Festival",
+            description=(
+                "Two days of live music by the lake, featuring afrobeat, "
+                "amapiano and acoustic sets from East African artists."
+            ),
+            venue="Akagera Lakeside Grounds",
+            city="Musanze",
+            starts_at=now + timedelta(days=35),
+            status=EventStatus.PUBLISHED,
+        ),
+        _seed_event(
+            db,
+            organizer=organizer,
+            category=concerts,
+            title="Nyamirambo Jazz Evening",
+            description=(
+                "An intimate jazz evening in Nyamirambo with a quartet, "
+                "spoken word and a late-night jam session."
+            ),
+            venue="Nyamirambo Cultural Space",
+            city="Kigali",
+            starts_at=now + timedelta(days=9),
+            status=EventStatus.PUBLISHED,
         ),
     ]
     for event in events:
