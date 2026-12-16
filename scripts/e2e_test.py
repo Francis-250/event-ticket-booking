@@ -495,7 +495,8 @@ class Suite:
 
     # --------------------------------------------------------------------- auth
     def _auth_endpoints(self) -> None:
-        self.r.call("GET", "/", role="public", case="health check")
+        self.r.call("GET", "/", role="public", case="welcome message")
+        self.r.call("GET", "/health", role="public", case="health check with database")
 
         payload = {
             "full_name": "E2E Auth User",

@@ -74,7 +74,8 @@ password hashing.
    uv run fastapi dev app/main.py
    ```
 
-   Interactive docs: <http://127.0.0.1:8000/docs>
+   Interactive docs: <http://127.0.0.1:8000/docs>  
+   Health check: `curl http://127.0.0.1:8000/health`
 
 ### Seed accounts (development only)
 
@@ -93,6 +94,26 @@ The seed is deterministic and matches existing rows by natural keys (email,
 category name, event slug, ticket-type name, booking reference, idempotency
 key, ticket code); it never resets passwords of existing accounts. The script
 refuses to run when `ENVIRONMENT` is `production` or `prod`.
+
+## Roles and access
+
+There are three authenticated roles:
+
+- **Attendee** — browses public events, books/pays/cancels their own bookings,
+  views their own tickets, and uses the attendee AI endpoints.
+- **Organizer** — everything an attendee can do, plus creates and manages
+  their own events and ticket types, views sales for their own events, checks
+  in tickets for their own events, and drafts descriptions for their own events.
+- **Admin** — manages users and roles, categories and all events; can view any
+  booking, payment or ticket and read all event sales.
+
+Public endpoints (no login): `GET /`, `GET /health`, `POST /auth/register`,
+`POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`,
+`GET /categories`, `GET /events`, and `GET /events/{identifier}` /
+`GET /events/{event_id}/ticket-types` for published events. Draft events and
+their ticket types are visible only to the owning organizer or an admin when
+authenticated. See [TESTING.md](TESTING.md#endpoint-access-and-roles) for the
+full operation-by-operation access table.
 
 ## Environment variables
 
@@ -135,7 +156,8 @@ uv run pytest
 ```
 
 Set `TEST_DATABASE_URL` to use an explicit test database. The suite covers
-authentication and role guards, event and ticket-type rules, booking expiry,
+authentication and role guards, the `/health` endpoint (including `503` when
+the database is unavailable), event and ticket-type rules, booking expiry,
 concurrent booking of the last ticket, duplicate payments, expired payments,
 refunds, event cancellation, ticket listing, permissions and double check-in.
 `tests/test_seed.py` verifies the seed dataset, idempotency and production
@@ -162,6 +184,13 @@ retry, role permissions, free-text limits, rate limiting and provider failures.
 
 All endpoints are under `/api/v1`. Send access tokens as
 `Authorization: Bearer <token>`.
+
+### Health
+
+| Method | Path | Access |
+| --- | --- | --- |
+| GET | `/` | Public welcome message |
+| GET | `/health` | Public; returns `{"status":"ok","database":"ok"}` or `503 service_unavailable` if the database is unreachable |
 
 ### Authentication and users
 

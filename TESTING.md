@@ -53,6 +53,56 @@ These credentials are for development only.
 | Attendee | `attendee4@example.com` | `Attendee123!` |
 | Attendee | `attendee5@example.com` | `Attendee123!` |
 
+## Endpoint access and roles
+
+There are three authenticated roles: **attendee**, **organizer** and **admin**.
+The table below lists every operation, whether it requires login and who is
+allowed to call it. Ownership checks are noted where they apply.
+
+| Method | Path | Login required? | Who can access |
+| --- | --- | --- | --- |
+| GET | `/` | No | Public |
+| GET | `/health` | No | Public (pings the database; returns `503 service_unavailable` if it is unreachable) |
+| POST | `/api/v1/auth/register` | No | Public (always creates an `attendee`) |
+| POST | `/api/v1/auth/login` | No | Public |
+| POST | `/api/v1/auth/refresh` | No access token; valid refresh token in body | Public |
+| POST | `/api/v1/auth/logout` | No access token; refresh token in body | Public |
+| GET | `/api/v1/auth/me` | Yes | Any authenticated user |
+| GET | `/api/v1/users` | Yes | Admin only |
+| GET | `/api/v1/users/{user_id}` | Yes | Admin only |
+| PATCH | `/api/v1/users/{user_id}/role` | Yes | Admin only (cannot change own role) |
+| PATCH | `/api/v1/users/{user_id}/active` | Yes | Admin only (cannot deactivate self) |
+| GET | `/api/v1/categories` | No | Public |
+| POST | `/api/v1/categories` | Yes | Admin only |
+| PATCH | `/api/v1/categories/{category_id}` | Yes | Admin only |
+| DELETE | `/api/v1/categories/{category_id}` | Yes | Admin only |
+| GET | `/api/v1/events` | No | Public (published events) |
+| GET | `/api/v1/events/mine` | Yes | Organizer (own events) or admin (all events) |
+| GET | `/api/v1/events/{identifier}` | Optional | Public for published events; draft events only for the owning organizer or admin |
+| POST | `/api/v1/events` | Yes | Organizer or admin |
+| PATCH | `/api/v1/events/{event_id}` | Yes | Owning organizer or admin |
+| POST | `/api/v1/events/{event_id}/publish` | Yes | Owning organizer or admin |
+| POST | `/api/v1/events/{event_id}/cancel` | Yes | Owning organizer or admin |
+| GET | `/api/v1/events/{event_id}/sales` | Yes | Owning organizer or admin |
+| GET | `/api/v1/events/{event_id}/ticket-types` | Optional | Public for published events; drafts only for the owning organizer or admin |
+| POST | `/api/v1/events/{event_id}/ticket-types` | Yes | Owning organizer or admin |
+| PATCH | `/api/v1/ticket-types/{ticket_type_id}` | Yes | Owning organizer or admin |
+| DELETE | `/api/v1/ticket-types/{ticket_type_id}` | Yes | Owning organizer or admin |
+| PATCH | `/api/v1/events/{event_id}/ticket-types/{ticket_type_id}` | Yes | Owning organizer or admin |
+| DELETE | `/api/v1/events/{event_id}/ticket-types/{ticket_type_id}` | Yes | Owning organizer or admin |
+| POST | `/api/v1/bookings` | Yes | Any authenticated user (normally an attendee) |
+| GET | `/api/v1/bookings` | Yes | Any authenticated user (own bookings only) |
+| GET | `/api/v1/bookings/{booking_id}` | Yes | Booking owner or admin |
+| POST | `/api/v1/bookings/{booking_id}/cancel` | Yes | Booking owner or admin |
+| POST | `/api/v1/bookings/{booking_id}/pay` | Yes + `Idempotency-Key` header | Booking owner |
+| GET | `/api/v1/payments/{payment_id}` | Yes | Booking owner or admin |
+| GET | `/api/v1/tickets` | Yes | Any authenticated user (own tickets only) |
+| GET | `/api/v1/tickets/{ticket_id}` | Yes | Ticket owner or admin |
+| POST | `/api/v1/tickets/check-in` | Yes | The ticket's event's owning organizer or admin (owners of other events get `403 not_event_owner`; attendees get `403 forbidden`) |
+| POST | `/api/v1/ai/recommendations` | Yes | Attendee only (organizers/admins get `403 forbidden`) |
+| POST | `/api/v1/ai/events/{event_id}/ask` | Yes | Attendee only |
+| POST | `/api/v1/ai/event-description` | Yes | Owning organizer or admin |
+
 ## Test commands
 
 ### Unit and integration tests (pytest)
@@ -89,8 +139,8 @@ uv run ruff format --check .
 
 ## Results
 
-- `pytest`: **83 passed**
-- `scripts/e2e_test.py`: **236 checks passed, 0 failed**, **40/40 OpenAPI
+- `pytest`: **86 passed**
+- `scripts/e2e_test.py`: **237 checks passed, 0 failed**, **41/41 OpenAPI
   operations covered**
 - `ruff check` / `ruff format --check`: clean
 
@@ -103,7 +153,8 @@ uv run ruff format --check .
 | GET | `/api/v1/events/{identifier}` | admin, organizer, public | read a draft event by slug<br>read a completed event by slug<br>draft event is hidden from the public<br>owner can read a draft by id<br>owner can read a draft by slug<br>unknown event slug<br>published event is visible by slug<br>read another seeded event | PASS |
 | GET | `/api/v1/events/{event_id}/ticket-types` | organizer, public | list ticket types for a seeded concert<br>list ticket types<br>draft ticket types are hidden from the public<br>owner can list draft ticket types<br>last seat is now reserved | PASS |
 | GET | `/api/v1/bookings` | attendee | list seeded bookings<br>list own bookings<br>filter by status | PASS |
-| GET | `/` | public | health check | PASS |
+| GET | `/` | public | welcome message | PASS |
+| GET | `/health` | public | health check with database | PASS |
 | POST | `/api/v1/auth/register` | public | register a new attendee<br>duplicate email<br>invalid email and short password<br>cannot self-assign a role<br>blank full name | PASS |
 | POST | `/api/v1/auth/login` | public | valid credentials<br>wrong password<br>unknown email<br>deactivated user cannot log in<br>reactivated user can log in | PASS |
 | GET | `/api/v1/auth/me` | admin, attendee, public | read current user<br>missing access token<br>malformed access token<br>admin identity<br>deactivated user's access token is rejected | PASS |
