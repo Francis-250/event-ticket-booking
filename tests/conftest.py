@@ -262,3 +262,17 @@ def create_booking(
     )
     assert response.status_code == expected_status, response.text
     return response.json()
+
+
+def pay_booking(
+    client: TestClient,
+    token: str,
+    booking_id: str,
+    idempotency_key: str = "test-payment-key",
+    *,
+    expected_status: int = 200,
+) -> dict:
+    headers = {**auth_headers(token), "Idempotency-Key": idempotency_key}
+    response = client.post(f"/api/v1/bookings/{booking_id}/pay", headers=headers)
+    assert response.status_code == expected_status, response.text
+    return response.json()

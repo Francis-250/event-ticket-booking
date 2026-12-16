@@ -9,6 +9,7 @@ from app.core.errors import APIError
 from app.models import Category, Event, User
 from app.models.enums import EventStatus, UserRole
 from app.schemas.event import EventCreate, EventUpdate
+from app.services import booking_service
 from app.utils.slug import unique_slug
 
 
@@ -203,7 +204,9 @@ def update_event(db: Session, event_id: UUID, user: User, payload: EventUpdate) 
 
 
 def publish_event(db: Session, event_id: UUID, user: User) -> Event:
-    event = get_event_or_404(db, event_id)
+    event = db.scalar(select(Event).where(Event.id == event_id).with_for_update())
+    if event is None:
+        raise APIError(404, "Event not found", code="event_not_found")
     ensure_can_manage(event, user)
     if event.status == EventStatus.PUBLISHED:
         raise APIError(409, "Event is already published", code="event_already_published")
@@ -215,12 +218,15 @@ def publish_event(db: Session, event_id: UUID, user: User) -> Event:
 
 
 def cancel_event(db: Session, event_id: UUID, user: User) -> Event:
-    event = get_event_or_404(db, event_id)
+    event = db.scalar(select(Event).where(Event.id == event_id).with_for_update())
+    if event is None:
+        raise APIError(404, "Event not found", code="event_not_found")
     ensure_can_manage(event, user)
     if event.status == EventStatus.CANCELLED:
         raise APIError(409, "Event is already cancelled", code="event_already_cancelled")
     if event.status == EventStatus.COMPLETED:
         raise APIError(409, "Completed events cannot be cancelled", code="event_completed")
     event.status = EventStatus.CANCELLED
+    booking_service.cancel_bookings_for_event(db, event)
     db.commit()
     return get_event_or_404(db, event.id)

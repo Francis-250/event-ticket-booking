@@ -9,9 +9,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
 from app.core.errors import APIError
-from app.models import Booking, BookingItem, Event, Ticket, TicketType, User
-from app.models.enums import BookingStatus, EventStatus, TicketStatus, UserRole
+from app.models import Booking, BookingItem, Event, Payment, Ticket, TicketType, User
+from app.models.enums import BookingStatus, EventStatus, PaymentStatus, TicketStatus, UserRole
 from app.schemas.booking import BookingCreate
+from app.services.payment_providers import get_payment_provider
 
 ZERO = Decimal("0.00")
 
@@ -105,6 +106,94 @@ def generate_tickets_for_booking(db: Session, booking: Booking) -> None:
             )
 
 
+def expire_locked_booking(db: Session, booking: Booking) -> None:
+    items = list(
+        db.scalars(
+            select(BookingItem)
+            .where(BookingItem.booking_id == booking.id)
+            .order_by(BookingItem.ticket_type_id)
+        ).all()
+    )
+    _release_ticket_types(db, items)
+    booking.status = BookingStatus.EXPIRED
+    booking.expires_at = None
+
+
+def _cancel_tickets(db: Session, items: list[BookingItem]) -> None:
+    if not items:
+        return
+    db.execute(
+        update(Ticket)
+        .where(
+            Ticket.booking_item_id.in_([item.id for item in items]),
+            Ticket.status != TicketStatus.CANCELLED,
+        )
+        .values(status=TicketStatus.CANCELLED, updated_at=datetime.now(UTC))
+    )
+
+
+def _refund_successful_payments(db: Session, booking: Booking) -> None:
+    payments = list(
+        db.scalars(
+            select(Payment)
+            .where(
+                Payment.booking_id == booking.id,
+                Payment.status == PaymentStatus.SUCCEEDED,
+            )
+            .order_by(Payment.created_at)
+            .with_for_update()
+        ).all()
+    )
+    for payment in payments:
+        provider = get_payment_provider(payment.provider)
+        refunded = provider.refund(
+            provider_reference=payment.provider_reference or str(payment.id),
+            amount=payment.amount,
+            currency=payment.currency,
+        )
+        if not refunded:
+            raise APIError(
+                502,
+                "The payment provider could not complete the refund",
+                code="refund_failed",
+                details={"payment_id": str(payment.id)},
+            )
+        payment.status = PaymentStatus.REFUNDED
+
+
+def _cancel_locked_booking(db: Session, booking: Booking) -> None:
+    items = list(
+        db.scalars(
+            select(BookingItem)
+            .where(BookingItem.booking_id == booking.id)
+            .order_by(BookingItem.ticket_type_id)
+        ).all()
+    )
+    _release_ticket_types(db, items)
+    _cancel_tickets(db, items)
+    _refund_successful_payments(db, booking)
+    booking.status = BookingStatus.CANCELLED
+    booking.expires_at = None
+
+
+def cancel_bookings_for_event(db: Session, event: Event) -> int:
+    """Cancel all active bookings for an event. The caller commits."""
+    bookings = list(
+        db.scalars(
+            select(Booking)
+            .where(
+                Booking.event_id == event.id,
+                Booking.status.in_([BookingStatus.PENDING, BookingStatus.CONFIRMED]),
+            )
+            .order_by(Booking.id)
+            .with_for_update()
+        ).all()
+    )
+    for booking in bookings:
+        _cancel_locked_booking(db, booking)
+    return len(bookings)
+
+
 def expire_stale_bookings(db: Session) -> int:
     """Expire overdue pending bookings and return their reserved quantity.
 
@@ -135,16 +224,7 @@ def expire_stale_bookings(db: Session) -> int:
         ):
             continue
 
-        items = list(
-            db.scalars(
-                select(BookingItem)
-                .where(BookingItem.booking_id == booking.id)
-                .order_by(BookingItem.ticket_type_id)
-            ).all()
-        )
-        _release_ticket_types(db, items)
-        booking.status = BookingStatus.EXPIRED
-        booking.expires_at = None
+        expire_locked_booking(db, booking)
         expired += 1
 
     if expired:
@@ -156,7 +236,7 @@ def create_booking(db: Session, user: User, payload: BookingCreate) -> Booking:
     expire_stale_bookings(db)
     now = datetime.now(UTC)
 
-    event = db.get(Event, payload.event_id)
+    event = db.scalar(select(Event).where(Event.id == payload.event_id).with_for_update(read=True))
     if event is None:
         raise APIError(404, "Event not found", code="event_not_found")
     if event.status != EventStatus.PUBLISHED:
@@ -289,26 +369,6 @@ def cancel_booking(db: Session, booking_id: UUID, user: User) -> Booking:
             code="cancellation_closed",
         )
 
-    items = list(
-        db.scalars(
-            select(BookingItem)
-            .where(BookingItem.booking_id == booking.id)
-            .order_by(BookingItem.ticket_type_id)
-        ).all()
-    )
-    _release_ticket_types(db, items)
-
-    if items:
-        db.execute(
-            update(Ticket)
-            .where(
-                Ticket.booking_item_id.in_([item.id for item in items]),
-                Ticket.status != TicketStatus.CANCELLED,
-            )
-            .values(status=TicketStatus.CANCELLED, updated_at=datetime.now(UTC))
-        )
-
-    booking.status = BookingStatus.CANCELLED
-    booking.expires_at = None
+    _cancel_locked_booking(db, booking)
     db.commit()
     return get_booking_or_404(db, booking.id)

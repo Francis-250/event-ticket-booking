@@ -117,6 +117,37 @@ curl -X POST http://127.0.0.1:8000/api/v1/bookings \
 - `POST /api/v1/bookings/{id}/cancel` cancels before the event starts, releases
   the seats, cancels tickets and refunds a successful payment.
 
+## Payments and tickets
+
+Pay a pending booking with the `Idempotency-Key` header. The same key always
+returns the same payment without charging twice; reusing it for another booking
+returns `409`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/bookings/<booking_id>/pay \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Idempotency-Key: 8f6c2f0a-..."
+
+curl http://127.0.0.1:8000/api/v1/payments/<payment_id> \
+  -H "Authorization: Bearer <access_token>"
+```
+
+Payments go through the `PaymentProvider` interface. The bundled
+`MockPaymentProvider` always succeeds; set `PAYMENT_PROVIDER=mock` (default).
+An MTN MoMo provider can implement the same interface later.
+
+When a payment succeeds, the booking is confirmed and one ticket is generated
+per reserved seat. Only confirmed bookings have tickets.
+
+- `GET /api/v1/tickets` lists your tickets (filter by `status` or `event_id`).
+- `GET /api/v1/tickets/{id}` returns one of your tickets.
+- `POST /api/v1/tickets/check-in` with `{"code":"..."}` checks a ticket in.
+  Only the event's organizer or an admin may do this, and each ticket can be
+  checked in once.
+
+Cancelling a booking or an event releases seats, cancels tickets and marks a
+successful payment as refunded through the provider.
+
 ## Project layout
 
 ```text

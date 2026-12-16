@@ -30,3 +30,11 @@ class Ticket(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     booking_item: Mapped[BookingItem] = relationship(back_populates="tickets")
+
+    @property
+    def ticket_type_name(self) -> str:
+        return self.booking_item.ticket_type.name
+
+    @property
+    def event(self):
+        return self.booking_item.booking.event
