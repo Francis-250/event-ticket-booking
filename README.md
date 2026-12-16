@@ -23,6 +23,17 @@ password hashing.
   only ranks or drafts; it never books, pays or writes to the database.
 - Consistent error envelope, pagination and decimal-safe money handling.
 
+## Assessment documentation
+
+The written assessment deliverables are available in the `docs/` directory:
+
+- [Task 1 — Problem Identification and Requirements Analysis](docs/TASK1_PROBLEM_AND_REQUIREMENTS.md)
+  — problem statement, objectives, intended users, functional requirements and
+  non-functional requirements.
+- [Task 2 — Database Design and Implementation](docs/TASK2_DATABASE_DESIGN.md)
+  — ERD, data dictionary, keys, constraints, indexes, transactions and database
+  connection details.
+
 ## Requirements
 
 - Python 3.12+
@@ -374,6 +385,7 @@ app/
 ├── utils/      # JWT and slug helpers
 └── main.py     # FastAPI application entry point
 migrations/     # Alembic environment and migrations
+docs/           # Assessment documentation (Task 1 and Task 2)
 scripts/        # Development seed script
 tests/          # Pytest suite
 ```
