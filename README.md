@@ -81,6 +81,22 @@ Errors always use the same shape:
 {"error": {"code": "conflict", "message": "Human readable message", "details": null}}
 ```
 
+## Events and ticket types
+
+- `GET /api/v1/categories` is public; create, update and delete require an admin.
+- `GET /api/v1/events` lists published events with `page`, `page_size`,
+  `search`, `city`, `category` (slug), `date_from` and `date_to` filters.
+- `GET /api/v1/events/{slug}` returns an event with its ticket types.
+- Organizers create drafts with `POST /api/v1/events`, publish with
+  `POST /api/v1/events/{id}/publish` and cancel with
+  `POST /api/v1/events/{id}/cancel`. `GET /api/v1/events/mine` lists their events.
+- Ticket types live under `/api/v1/events/{id}/ticket-types` for list/create and
+  `/api/v1/ticket-types/{id}` for update/delete. A ticket type that has sold or
+  reserved tickets cannot be deleted.
+
+Dates and timestamps must include a timezone. Prices are decimal strings in
+responses (for example `"5000.00"`) and use currency `RWF` by default.
+
 ## Project layout
 
 ```text

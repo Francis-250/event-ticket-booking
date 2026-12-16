@@ -1,5 +1,6 @@
 import os
 from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -163,3 +164,76 @@ def admin_token(client: TestClient, admin: User) -> str:
 
 def auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+def create_category(client: TestClient, token: str, name: str) -> dict:
+    response = client.post("/api/v1/categories", json={"name": name}, headers=auth_headers(token))
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def event_payload(category_id: str, **overrides) -> dict:
+    starts_at = overrides.pop("starts_at", datetime.now(UTC) + timedelta(days=10))
+    if isinstance(starts_at, datetime):
+        starts_at = starts_at.isoformat()
+    ends_at = overrides.pop("ends_at", None)
+    if ends_at is None:
+        ends_at = (datetime.fromisoformat(starts_at) + timedelta(hours=3)).isoformat()
+    elif isinstance(ends_at, datetime):
+        ends_at = ends_at.isoformat()
+    payload = {
+        "category_id": category_id,
+        "title": "Lagos Live Night",
+        "description": "An evening of live music and food.",
+        "venue": "Convention Centre",
+        "city": "Kigali",
+        "starts_at": starts_at,
+        "ends_at": ends_at,
+        "banner_url": None,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def create_event(client: TestClient, token: str, category_id: str, **overrides) -> dict:
+    response = client.post(
+        "/api/v1/events", json=event_payload(category_id, **overrides), headers=auth_headers(token)
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def publish_event(client: TestClient, token: str, event_id: str) -> dict:
+    response = client.post(f"/api/v1/events/{event_id}/publish", headers=auth_headers(token))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def ticket_type_payload(**overrides) -> dict:
+    start = overrides.pop("sales_start_at", datetime.now(UTC) - timedelta(days=1))
+    if isinstance(start, datetime):
+        start = start.isoformat()
+    end = overrides.pop("sales_end_at", datetime.now(UTC) + timedelta(days=30))
+    if isinstance(end, datetime):
+        end = end.isoformat()
+    payload = {
+        "name": "Regular",
+        "price": "5000.00",
+        "currency": "RWF",
+        "quantity_total": 100,
+        "max_per_booking": 4,
+        "sales_start_at": start,
+        "sales_end_at": end,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def create_ticket_type(client: TestClient, token: str, event_id: str, **overrides) -> dict:
+    response = client.post(
+        f"/api/v1/events/{event_id}/ticket-types",
+        json=ticket_type_payload(**overrides),
+        headers=auth_headers(token),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
