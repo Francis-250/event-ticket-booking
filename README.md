@@ -76,8 +76,9 @@ The written assessment deliverables are available in the `docs/` directory:
    ticket types (including sold-out and last-seat inventory), 12 bookings in
    every status with payments and tickets, and recomputes `quantity_sold` from
    pending and confirmed bookings. Running it again updates rows in place
-   without duplicating them. See [TESTING.md](TESTING.md) for the full test
-   workflow.
+   without duplicating them. See [TESTING_FLOW.md](TESTING_FLOW.md) for a
+   numbered Swagger testing flow and [TESTING.md](TESTING.md) for the full
+   test workflow.
 
 5. Run the API:
 

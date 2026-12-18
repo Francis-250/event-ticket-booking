@@ -4,6 +4,9 @@ This document contains the development dataset, the role/access rules, sample
 testing data for every endpoint, a complete ordered curl walkthrough, the
 automated test commands and the bugs found while testing.
 
+For a Swagger-style numbered testing flow (register, login, **Authorize**, and
+step-by-step requests), see [TESTING_FLOW.md](TESTING_FLOW.md).
+
 The API base URL is written as `BASE_URL` below. Use either:
 
 ```bash
