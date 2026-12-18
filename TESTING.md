@@ -1,7 +1,16 @@
-# Testing and development data
+# Testing and endpoint testing data
 
-This document describes the development seed, the test suites, the
-endpoint-by-endpoint end-to-end results and the bugs found while testing.
+This document contains the development dataset, the role/access rules, sample
+testing data for every endpoint, a complete ordered curl walkthrough, the
+automated test commands and the bugs found while testing.
+
+The API base URL is written as `BASE_URL` below. Use either:
+
+```bash
+BASE_URL=http://127.0.0.1:8000
+# or the deployed API:
+# BASE_URL=https://event-ticket-booking-zggj.onrender.com
+```
 
 ## Development seed
 
@@ -40,7 +49,7 @@ What the dataset contains:
 
 ### Development accounts
 
-These credentials are for development only.
+These credentials are for development only. Never use them in production.
 
 | Role | Email | Password |
 | --- | --- | --- |
@@ -53,55 +62,539 @@ These credentials are for development only.
 | Attendee | `attendee4@example.com` | `Attendee123!` |
 | Attendee | `attendee5@example.com` | `Attendee123!` |
 
-## Endpoint access and roles
+### Useful seeded records
 
-There are three authenticated roles: **attendee**, **organizer** and **admin**.
-The table below lists every operation, whether it requires login and who is
-allowed to call it. Ownership checks are noted where they apply.
+| Record | Value used in tests |
+| --- | --- |
+| Category | `Concert` (slug `concert`) |
+| Published concert | `nyamirambo-jazz-evening` — “Nyamirambo Jazz Evening”, Kigali |
+| Seeded concert ticket types | `Regular` (8000.00 RWF, 120 total, 4 sold) and `Front Row` (20000.00 RWF, 30 total, 0 sold) |
+| Draft event | `kigali-arts-expo` |
+| Completed event | `muhanga-cultural-night` |
+| Cancelled event | `lake-kivu-festival` |
 
-| Method | Path | Login required? | Who can access |
-| --- | --- | --- | --- |
-| GET | `/` | No | Public |
-| GET | `/health` | No | Public (pings the database; returns `503 service_unavailable` if it is unreachable) |
-| POST | `/api/v1/auth/register` | No | Public (always creates an `attendee`) |
-| POST | `/api/v1/auth/login` | No | Public |
-| POST | `/api/v1/auth/refresh` | No access token; valid refresh token in body | Public |
-| POST | `/api/v1/auth/logout` | No access token; refresh token in body | Public |
-| GET | `/api/v1/auth/me` | Yes | Any authenticated user |
-| GET | `/api/v1/users` | Yes | Admin only |
-| GET | `/api/v1/users/{user_id}` | Yes | Admin only |
-| PATCH | `/api/v1/users/{user_id}/role` | Yes | Admin only (cannot change own role) |
-| PATCH | `/api/v1/users/{user_id}/active` | Yes | Admin only (cannot deactivate self) |
-| GET | `/api/v1/categories` | No | Public |
-| POST | `/api/v1/categories` | Yes | Admin only |
-| PATCH | `/api/v1/categories/{category_id}` | Yes | Admin only |
-| DELETE | `/api/v1/categories/{category_id}` | Yes | Admin only |
-| GET | `/api/v1/events` | No | Public (published events) |
-| GET | `/api/v1/events/mine` | Yes | Organizer (own events) or admin (all events) |
-| GET | `/api/v1/events/{identifier}` | Optional | Public for published events; draft events only for the owning organizer or admin |
-| POST | `/api/v1/events` | Yes | Organizer or admin |
-| PATCH | `/api/v1/events/{event_id}` | Yes | Owning organizer or admin |
-| POST | `/api/v1/events/{event_id}/publish` | Yes | Owning organizer or admin |
-| POST | `/api/v1/events/{event_id}/cancel` | Yes | Owning organizer or admin |
-| GET | `/api/v1/events/{event_id}/sales` | Yes | Owning organizer or admin |
-| GET | `/api/v1/events/{event_id}/ticket-types` | Optional | Public for published events; drafts only for the owning organizer or admin |
-| POST | `/api/v1/events/{event_id}/ticket-types` | Yes | Owning organizer or admin |
-| PATCH | `/api/v1/ticket-types/{ticket_type_id}` | Yes | Owning organizer or admin |
-| DELETE | `/api/v1/ticket-types/{ticket_type_id}` | Yes | Owning organizer or admin |
-| PATCH | `/api/v1/events/{event_id}/ticket-types/{ticket_type_id}` | Yes | Owning organizer or admin |
-| DELETE | `/api/v1/events/{event_id}/ticket-types/{ticket_type_id}` | Yes | Owning organizer or admin |
-| POST | `/api/v1/bookings` | Yes | Any authenticated user (normally an attendee) |
-| GET | `/api/v1/bookings` | Yes | Any authenticated user (own bookings only) |
-| GET | `/api/v1/bookings/{booking_id}` | Yes | Booking owner or admin |
-| POST | `/api/v1/bookings/{booking_id}/cancel` | Yes | Booking owner or admin |
-| POST | `/api/v1/bookings/{booking_id}/pay` | Yes + `Idempotency-Key` header | Booking owner |
-| GET | `/api/v1/payments/{payment_id}` | Yes | Booking owner or admin |
-| GET | `/api/v1/tickets` | Yes | Any authenticated user (own tickets only) |
-| GET | `/api/v1/tickets/{ticket_id}` | Yes | Ticket owner or admin |
-| POST | `/api/v1/tickets/check-in` | Yes | The ticket's event's owning organizer or admin (owners of other events get `403 not_event_owner`; attendees get `403 forbidden`) |
-| POST | `/api/v1/ai/recommendations` | Yes | Attendee only (organizers/admins get `403 forbidden`) |
-| POST | `/api/v1/ai/events/{event_id}/ask` | Yes | Attendee only |
-| POST | `/api/v1/ai/event-description` | Yes | Owning organizer or admin |
+## Access model
+
+There are three authenticated roles:
+
+- **Public** — no login required.
+- **Attendee** — any authenticated attendee; owns their bookings and tickets.
+- **Organizer** — manages their own events, ticket types, sales and check-ins.
+- **Admin** — manages users, roles, categories and all events; can read any
+  booking, payment, ticket or sales summary.
+
+Ownership rules matter:
+
+- Organizers can only manage their own events and ticket types.
+- Attendees can only read and manage their own bookings and tickets.
+- A ticket can be checked in only by the organizer who owns its event or an
+  admin.
+- Attendee AI endpoints reject organizers and admins with `403 forbidden`.
+- Event description drafting is allowed only for the owning organizer or an
+  admin.
+
+## Endpoint testing data (all 41 operations)
+
+Every operation exposed by `/openapi.json` is listed below with the role that
+should access it, sample test data and the expected result.
+
+### Placeholders
+
+The sample data uses values returned by earlier calls:
+
+| Placeholder | Comes from |
+| --- | --- |
+| `<ADMIN_TOKEN>` | Login as `admin@example.com` |
+| `<ORG_TOKEN>` | Login as `organizer@example.com` |
+| `<ATT_TOKEN>` | Login as `attendee1@example.com` |
+| `<NEW_USER_ID>` | `POST /api/v1/auth/register` response `id` |
+| `<CAT_ID>` | `GET /api/v1/categories` — the `Concert` category `id` |
+| `<CAT_NEW>` | `POST /api/v1/categories` response `id` |
+| `<EVENT_ID>` | `POST /api/v1/events` response `id` |
+| `<JAZZ_ID>` | `GET /api/v1/events/nyamirambo-jazz-evening` response `id` |
+| `<TT_ID>` | `POST /api/v1/events/{event_id}/ticket-types` response `id` |
+| `<TMPA>`, `<TMPB>` | Temporary ticket-type `id`s created for delete tests |
+| `<BOOKING_ID>` | `POST /api/v1/bookings` response `id` |
+| `<BOOKING2>` | Second booking created for the cancel test |
+| `<PAYMENT_ID>` | `POST /api/v1/bookings/{booking_id}/pay` response `id` |
+| `<TICKET_ID>` | First item in `GET /api/v1/tickets` response `items[].id` |
+| `<TICKET_CODE>` | First item in `GET /api/v1/tickets` response `items[].code` |
+| `<IDEMPOTENCY_KEY>` | Any unique value, e.g. `walkthrough-pay-2026-01-01` |
+
+Use future timestamps with a timezone for event and ticket-type data. The
+walkthrough below generates them automatically.
+
+### Health
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| GET | `/` | Public | No parameters | `200` welcome message |
+| GET | `/health` | Public | No parameters | `200` `{"status":"ok","database":"ok"}`; `503 service_unavailable` if PostgreSQL is unreachable |
+
+### Authentication
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| POST | `/api/v1/auth/register` | Public | `{"full_name":"Walkthrough User","email":"walkthrough-<timestamp>@example.com","phone":"+250788000111","password":"Password123!"}` | `201`; role is always `attendee`; copy `id` |
+| POST | `/api/v1/auth/login` | Public | `{"email":"walkthrough-<timestamp>@example.com","password":"Password123!"}` or a seeded account | `200`; access token and refresh token |
+| POST | `/api/v1/auth/refresh` | Public with a valid refresh token | `{"refresh_token":"<REFRESH>"}` | `200`; new access/refresh pair; old refresh token is invalid |
+| POST | `/api/v1/auth/logout` | Public with a refresh token | `{"refresh_token":"<REFRESH>"}` | `204`; refresh token revoked |
+| GET | `/api/v1/auth/me` | Any authenticated user | Header `Authorization: Bearer <ACCESS>` | `200`; current user profile |
+
+### Users — admin only
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/users` | Admin | `?page=1&page_size=100` | `200`; paginated users |
+| GET | `/api/v1/users/{user_id}` | Admin | `user_id=<NEW_USER_ID>` | `200`; one user |
+| PATCH | `/api/v1/users/{user_id}/role` | Admin | `{"role":"organizer"}` | `200`; role becomes `organizer`; admin cannot change own role |
+| PATCH | `/api/v1/users/{user_id}/active` | Admin | `{"is_active":false}` then `{"is_active":true}` | `200`; account deactivated then reactivated; admin cannot deactivate self |
+
+### Categories
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/categories` | Public | No parameters | `200`; list of categories; copy the `Concert` `id` as `<CAT_ID>` |
+| POST | `/api/v1/categories` | Admin | `{"name":"Walkthrough Category <timestamp>"}` | `201`; copy `id` as `<CAT_NEW>`; duplicate name returns `409` |
+| PATCH | `/api/v1/categories/{category_id}` | Admin | `{"name":"Walkthrough Category Updated <timestamp>"}` | `200`; updated name/slug |
+| DELETE | `/api/v1/categories/{category_id}` | Admin | `category_id=<CAT_NEW>` | `204`; deleting a category in use returns `409` |
+
+### Events
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/events` | Public | `?city=Kigali&category=concert&search=Walkthrough&page=1&page_size=10` | `200`; paginated published events |
+| GET | `/api/v1/events/mine` | Organizer or admin | Header `Authorization: Bearer <ORG_TOKEN>`; optional `?status=draft&page_size=100` | `200`; organizer’s own events (admin sees all) |
+| GET | `/api/v1/events/{identifier}` | Public for published; owner/admin for drafts | `identifier=nyamirambo-jazz-evening` or `identifier=<EVENT_ID>` | `200` event detail; copy `JAZZ_ID`; draft without owner token returns `404` |
+| POST | `/api/v1/events` | Organizer or admin | Body below | `201`; status `draft`; copy `id` as `<EVENT_ID>` |
+| PATCH | `/api/v1/events/{event_id}` | Owning organizer or admin | `{"venue":"Kigali Convention Centre, Auditorium"}` | `200`; updated venue; other organizer gets `403` |
+| POST | `/api/v1/events/{event_id}/publish` | Owning organizer or admin | `event_id=<EVENT_ID>` | `200`; status `published`; publishing twice returns `409` |
+| POST | `/api/v1/events/{event_id}/cancel` | Owning organizer or admin | `event_id=<EVENT_ID>` | `200`; status `cancelled`; bookings/tickets cancelled and paid payments refunded |
+| GET | `/api/v1/events/{event_id}/sales` | Owning organizer or admin | `event_id=<EVENT_ID>` | `200`; tickets sold, gross revenue and net revenue |
+
+**Sample event body** (`POST /api/v1/events`):
+
+```json
+{
+  "category_id": "<CAT_ID>",
+  "title": "Walkthrough Live Concert",
+  "description": "An evening of live Rwandan music and dance for the walkthrough.",
+  "venue": "Kigali Convention Centre",
+  "city": "Kigali",
+  "starts_at": "2027-06-15T18:00:00+00:00",
+  "ends_at": "2027-06-15T22:00:00+00:00"
+}
+```
+
+### Ticket types
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/events/{event_id}/ticket-types` | Public for published events; owner/admin for drafts | `event_id=<EVENT_ID>` | `200`; list with `available_quantity` |
+| POST | `/api/v1/events/{event_id}/ticket-types` | Owning organizer or admin | Body below | `201`; copy `id` as `<TT_ID>` |
+| PATCH | `/api/v1/ticket-types/{ticket_type_id}` | Owning organizer or admin | `{"price":"5500.00"}` | `200`; updated price |
+| DELETE | `/api/v1/ticket-types/{ticket_type_id}` | Owning organizer or admin | `ticket_type_id=<TMPB>` | `204`; ticket types with sold/reserved tickets return `409` |
+| PATCH | `/api/v1/events/{event_id}/ticket-types/{ticket_type_id}` | Owning organizer or admin | `{"quantity_total":60}` | `200`; updated quantity; ticket type must belong to the event |
+| DELETE | `/api/v1/events/{event_id}/ticket-types/{ticket_type_id}` | Owning organizer or admin | `event_id=<EVENT_ID>`, `ticket_type_id=<TMPA>` | `204`; nested delete succeeds |
+
+**Sample ticket-type body** (`POST /api/v1/events/{event_id}/ticket-types`):
+
+```json
+{
+  "name": "Standard",
+  "price": "5000.00",
+  "currency": "RWF",
+  "quantity_total": 50,
+  "max_per_booking": 4,
+  "sales_start_at": "2026-12-01T00:00:00+00:00",
+  "sales_end_at": "2027-06-14T00:00:00+00:00"
+}
+```
+
+For the temporary delete tests, use the same shape with `"name":"Temp A"` or
+`"name":"Temp B"`, `"price":"1000.00"`, `"quantity_total":5` and
+`"max_per_booking":2`.
+
+### Bookings
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| POST | `/api/v1/bookings` | Any authenticated user, normally attendee | Body below | `201`; status `pending`; copy `id` as `<BOOKING_ID>`; over-capacity/closed sales return `409`/`422` |
+| GET | `/api/v1/bookings` | Any authenticated user; own bookings only | `?status=pending&page=1&page_size=20` | `200`; own bookings only |
+| GET | `/api/v1/bookings/{booking_id}` | Booking owner or admin | `booking_id=<BOOKING_ID>` | `200`; booking with items and event; another attendee gets `403` |
+| POST | `/api/v1/bookings/{booking_id}/cancel` | Booking owner or admin | `booking_id=<BOOKING2>` | `200`; status `cancelled`; seats released |
+| POST | `/api/v1/bookings/{booking_id}/pay` | Booking owner | Header `Idempotency-Key: <IDEMPOTENCY_KEY>` | `200`; payment `succeeded`; copy `PAYMENT_ID`; same key returns same payment |
+
+**Sample booking body** (`POST /api/v1/bookings`):
+
+```json
+{
+  "event_id": "<EVENT_ID>",
+  "items": [
+    {
+      "ticket_type_id": "<TT_ID>",
+      "quantity": 2
+    }
+  ]
+}
+```
+
+### Payments
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/payments/{payment_id}` | Booking owner or admin | `payment_id=<PAYMENT_ID>` | `200`; payment status/amount; another attendee gets `403` |
+
+### Tickets
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/tickets` | Any authenticated user; own tickets only | `?event_id=<EVENT_ID>&status=valid&page=1&page_size=20` | `200`; own tickets; copy first ticket `id` and `code` |
+| GET | `/api/v1/tickets/{ticket_id}` | Ticket owner or admin | `ticket_id=<TICKET_ID>` | `200`; ticket detail |
+| POST | `/api/v1/tickets/check-in` | Event’s owning organizer or admin | `{"code":"<TICKET_CODE>"}` | `200`; status `used`; second attempt returns `409`; attendee gets `403 forbidden` |
+
+### AI
+
+| Method | Path | Who can access | Sample testing data | Expected result |
+| --- | --- | --- | --- | --- |
+| POST | `/api/v1/ai/recommendations` | Attendee only | Body below | `200`; ranked recommendations and `candidates_considered`; `503` if no LLM key; organizers/admins get `403` |
+| POST | `/api/v1/ai/events/{event_id}/ask` | Attendee only | `event_id=<JAZZ_ID>`, `{"question":"When and where does this event take place, and what do tickets cost?"}` | `200`; `answer` and `answered`; draft events return `404` |
+| POST | `/api/v1/ai/event-description` | Owning organizer or admin | `{"event_id":"<EVENT_ID>","tone":"warm and energetic","notes":"Mention the live band and local food"}` | `200`; suggested `title` and `description`; draft is not saved |
+
+**Sample recommendation body:**
+
+```json
+{
+  "preferences": "I like live jazz and gospel concerts",
+  "city": "Kigali",
+  "max_price": "20000.00",
+  "limit": 3
+}
+```
+
+## Complete ordered curl walkthrough
+
+This sequence exercises all 41 operations. It uses `jq` to copy IDs and tokens
+from responses. Run it from a shell after the seed and a running API.
+
+```bash
+BASE_URL=${BASE_URL:-http://127.0.0.1:8000}
+LAST=/tmp/event-booking-last.json
+STAMP=$(date +%s)
+EMAIL="walkthrough-${STAMP}@example.com"
+IDEMPOTENCY_KEY="walkthrough-pay-${STAMP}"
+
+req() {
+  local status
+  status=$(curl -sS --max-time 90 -o "$LAST" -w "%{http_code}" "$@")
+  echo "HTTP $status"
+  jq . "$LAST" 2>/dev/null || cat "$LAST"
+}
+
+j() { jq -r "$1" "$LAST"; }
+
+START=$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)
+END=$(date -u -d '+30 days +4 hours' +%Y-%m-%dT%H:%M:%SZ)
+SALES_START=$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)
+SALES_END=$(date -u -d '+29 days' +%Y-%m-%dT%H:%M:%SZ)
+```
+
+### 1. Health
+
+```bash
+req "$BASE_URL/"
+# 200 {"message":"Welcome to EVENT BOOKING"}
+
+req "$BASE_URL/health"
+# 200 {"status":"ok","database":"ok"}
+```
+
+### 2. Register, login, refresh, logout and profile
+
+```bash
+# Register a fresh attendee
+req -X POST "$BASE_URL/api/v1/auth/register" \
+  -H 'Content-Type: application/json' \
+  -d "{\"full_name\":\"Walkthrough User\",\"email\":\"$EMAIL\",\"phone\":\"+250788000111\",\"password\":\"Password123!\"}"
+NEW_USER_ID=$(j '.id')
+# 201, role=attendee
+
+# Login the new attendee
+req -X POST "$BASE_URL/api/v1/auth/login" \
+  -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"password\":\"Password123!\"}"
+ACCESS=$(j '.access_token')
+REFRESH=$(j '.refresh_token')
+# 200
+
+# Current profile
+req "$BASE_URL/api/v1/auth/me" -H "Authorization: Bearer $ACCESS"
+# 200
+
+# Rotate the refresh token
+req -X POST "$BASE_URL/api/v1/auth/refresh" \
+  -H 'Content-Type: application/json' \
+  -d "{\"refresh_token\":\"$REFRESH\"}"
+ACCESS=$(j '.access_token')
+REFRESH=$(j '.refresh_token')
+# 200; the old refresh token is now invalid
+
+# Log out and revoke the refresh token
+req -X POST "$BASE_URL/api/v1/auth/logout" \
+  -H 'Content-Type: application/json' \
+  -d "{\"refresh_token\":\"$REFRESH\"}"
+# 204
+```
+
+### 3. Login the seeded roles
+
+```bash
+for pair in \
+  "admin@example.com:Admin123!:ADMIN" \
+  "organizer@example.com:Organizer123!:ORG" \
+  "attendee1@example.com:Attendee123!:ATT"; do
+  IFS=: read -r email pass var <<< "$pair"
+  req -X POST "$BASE_URL/api/v1/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$email\",\"password\":\"$pass\"}"
+  token=$(j '.access_token')
+  eval "${var}_TOKEN=\"$token\""
+done
+```
+
+### 4. Admin user management
+
+```bash
+req "$BASE_URL/api/v1/users?page=1&page_size=100" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+# 200
+
+req "$BASE_URL/api/v1/users/$NEW_USER_ID" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+# 200
+
+req -X PATCH "$BASE_URL/api/v1/users/$NEW_USER_ID/role" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"role":"organizer"}'
+# 200, role=organizer
+
+req -X PATCH "$BASE_URL/api/v1/users/$NEW_USER_ID/active" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"is_active":false}'
+# 200, is_active=false
+
+req -X PATCH "$BASE_URL/api/v1/users/$NEW_USER_ID/active" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"is_active":true}'
+# 200, is_active=true
+```
+
+### 5. Categories
+
+```bash
+req "$BASE_URL/api/v1/categories"
+CAT_ID=$(jq -r '.[] | select(.name=="Concert") | .id' "$LAST")
+# 200; CAT_ID is the seeded Concert category
+
+req -X POST "$BASE_URL/api/v1/categories" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Walkthrough Category $STAMP\"}"
+CAT_NEW=$(j '.id')
+# 201
+
+req -X PATCH "$BASE_URL/api/v1/categories/$CAT_NEW" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Walkthrough Category Updated $STAMP\"}"
+# 200
+
+req -X DELETE "$BASE_URL/api/v1/categories/$CAT_NEW" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+# 204
+```
+
+### 6. Events
+
+```bash
+req -X POST "$BASE_URL/api/v1/events" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"category_id\":\"$CAT_ID\",\"title\":\"Walkthrough Live Concert $STAMP\",\"description\":\"An evening of live Rwandan music and dance for the walkthrough.\",\"venue\":\"Kigali Convention Centre\",\"city\":\"Kigali\",\"starts_at\":\"$START\",\"ends_at\":\"$END\"}"
+EVENT_ID=$(j '.id')
+# 201, status=draft
+
+req "$BASE_URL/api/v1/events/mine?page_size=100" \
+  -H "Authorization: Bearer $ORG_TOKEN"
+# 200
+
+req -X PATCH "$BASE_URL/api/v1/events/$EVENT_ID" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"venue":"Kigali Convention Centre, Auditorium"}'
+# 200
+
+req -X POST "$BASE_URL/api/v1/events/$EVENT_ID/publish" \
+  -H "Authorization: Bearer $ORG_TOKEN"
+# 200, status=published
+
+req "$BASE_URL/api/v1/events?city=Kigali&category=concert&search=Walkthrough&page=1&page_size=10"
+# 200
+
+req "$BASE_URL/api/v1/events/nyamirambo-jazz-evening"
+JAZZ_ID=$(j '.id')
+# 200
+```
+
+### 7. Ticket types
+
+```bash
+req -X POST "$BASE_URL/api/v1/events/$EVENT_ID/ticket-types" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Standard\",\"price\":\"5000.00\",\"currency\":\"RWF\",\"quantity_total\":50,\"max_per_booking\":4,\"sales_start_at\":\"$SALES_START\",\"sales_end_at\":\"$SALES_END\"}"
+TT_ID=$(j '.id')
+# 201
+
+req "$BASE_URL/api/v1/events/$EVENT_ID/ticket-types"
+# 200
+
+req -X PATCH "$BASE_URL/api/v1/ticket-types/$TT_ID" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"price":"5500.00"}'
+# 200
+
+req -X PATCH "$BASE_URL/api/v1/events/$EVENT_ID/ticket-types/$TT_ID" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"quantity_total":60}'
+# 200
+
+# Temporary ticket type A, deleted through the nested route
+req -X POST "$BASE_URL/api/v1/events/$EVENT_ID/ticket-types" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Temp A\",\"price\":\"1000.00\",\"currency\":\"RWF\",\"quantity_total\":5,\"max_per_booking\":2,\"sales_start_at\":\"$SALES_START\",\"sales_end_at\":\"$SALES_END\"}"
+TMPA=$(j '.id')
+
+req -X DELETE "$BASE_URL/api/v1/events/$EVENT_ID/ticket-types/$TMPA" \
+  -H "Authorization: Bearer $ORG_TOKEN"
+# 204
+
+# Temporary ticket type B, deleted through the direct route
+req -X POST "$BASE_URL/api/v1/events/$EVENT_ID/ticket-types" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Temp B\",\"price\":\"1000.00\",\"currency\":\"RWF\",\"quantity_total\":5,\"max_per_booking\":2,\"sales_start_at\":\"$SALES_START\",\"sales_end_at\":\"$SALES_END\"}"
+TMPB=$(j '.id')
+
+req -X DELETE "$BASE_URL/api/v1/ticket-types/$TMPB" \
+  -H "Authorization: Bearer $ORG_TOKEN"
+# 204
+```
+
+### 8. Booking, payment and tickets
+
+```bash
+# Book two tickets as an attendee
+req -X POST "$BASE_URL/api/v1/bookings" \
+  -H "Authorization: Bearer $ATT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"event_id\":\"$EVENT_ID\",\"items\":[{\"ticket_type_id\":\"$TT_ID\",\"quantity\":2}]}"
+BOOKING_ID=$(j '.id')
+# 201, status=pending
+
+req "$BASE_URL/api/v1/bookings?status=pending&page=1&page_size=20" \
+  -H "Authorization: Bearer $ATT_TOKEN"
+# 200
+
+req "$BASE_URL/api/v1/bookings/$BOOKING_ID" \
+  -H "Authorization: Bearer $ATT_TOKEN"
+# 200
+
+# Pay with an idempotency key; repeating the same key returns the same payment
+req -X POST "$BASE_URL/api/v1/bookings/$BOOKING_ID/pay" \
+  -H "Authorization: Bearer $ATT_TOKEN" \
+  -H "Idempotency-Key: $IDEMPOTENCY_KEY"
+PAYMENT_ID=$(j '.id')
+# 200, status=succeeded
+
+req "$BASE_URL/api/v1/payments/$PAYMENT_ID" \
+  -H "Authorization: Bearer $ATT_TOKEN"
+# 200
+
+req "$BASE_URL/api/v1/tickets?event_id=$EVENT_ID&status=valid&page=1&page_size=20" \
+  -H "Authorization: Bearer $ATT_TOKEN"
+TICKET_ID=$(j '.items[0].id')
+TICKET_CODE=$(j '.items[0].code')
+# 200
+
+req "$BASE_URL/api/v1/tickets/$TICKET_ID" \
+  -H "Authorization: Bearer $ATT_TOKEN"
+# 200
+
+# Only the event owner or an admin can check in the ticket
+req -X POST "$BASE_URL/api/v1/tickets/check-in" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"code\":\"$TICKET_CODE\"}"
+# 200, status=used
+
+# Book one more ticket, then cancel the unpaid hold
+req -X POST "$BASE_URL/api/v1/bookings" \
+  -H "Authorization: Bearer $ATT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"event_id\":\"$EVENT_ID\",\"items\":[{\"ticket_type_id\":\"$TT_ID\",\"quantity\":1}]}"
+BOOKING2=$(j '.id')
+# 201, status=pending
+
+req -X POST "$BASE_URL/api/v1/bookings/$BOOKING2/cancel" \
+  -H "Authorization: Bearer $ATT_TOKEN"
+# 200, status=cancelled
+```
+
+### 9. Sales summary
+
+```bash
+req "$BASE_URL/api/v1/events/$EVENT_ID/sales" \
+  -H "Authorization: Bearer $ORG_TOKEN"
+# 200; tickets_sold, gross_revenue, net_revenue
+```
+
+### 10. AI endpoints
+
+```bash
+req -X POST "$BASE_URL/api/v1/ai/recommendations" \
+  -H "Authorization: Bearer $ATT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"preferences":"I like live jazz and gospel concerts","city":"Kigali","max_price":"20000.00","limit":3}'
+# 200; recommendations and candidates_considered
+# 503 if LLM_API_KEY is not configured
+
+req -X POST "$BASE_URL/api/v1/ai/events/$JAZZ_ID/ask" \
+  -H "Authorization: Bearer $ATT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"When and where does this event take place, and what do tickets cost?"}'
+# 200; answer and answered
+
+req -X POST "$BASE_URL/api/v1/ai/event-description" \
+  -H "Authorization: Bearer $ORG_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"event_id\":\"$EVENT_ID\",\"tone\":\"warm and energetic\",\"notes\":\"Mention the live band and local food\"}"
+# 200; suggested title and description; nothing is saved automatically
+```
+
+### 11. Cancel the event
+
+```bash
+req -X POST "$BASE_URL/api/v1/events/$EVENT_ID/cancel" \
+  -H "Authorization: Bearer $ORG_TOKEN"
+# 200, status=cancelled; bookings/tickets cancelled and paid payments refunded
+```
 
 ## Test commands
 
@@ -200,6 +693,22 @@ remaining seat (exactly one 201 and one 409), refresh-token replay after
 rotation and refresh-token reuse after logout, and AI rate limiting (429 with
 `Retry-After`).
 
+## Authorization and failure checks
+
+Use these with any protected endpoint to confirm access control:
+
+| Test | How | Expected |
+| --- | --- | --- |
+| Missing token | Omit `Authorization` on a protected route | `401 unauthorized` |
+| Malformed token | `Authorization: Bearer not-a-token` | `401 unauthorized` |
+| Wrong role | Attendee token on admin/organizer route | `403 forbidden` |
+| Wrong owner | Organizer token on another organizer’s event | `403 not_event_owner` |
+| Unknown resource | Random UUID in `{id}` | `404 not_found` |
+| Duplicate/conflicting state | Publish twice, check in twice, duplicate category, pay cancelled booking | `409 conflict` |
+| Invalid input | Missing required field, blank string, invalid date range | `422 validation_error` |
+| AI rate limit | More than 10 AI requests in a minute for one user | `429` with `Retry-After` |
+| Database unavailable | Stop PostgreSQL and call `/health` | `503 service_unavailable` |
+
 ## Bugs found and fixed
 
 | Bug | Fix |
@@ -214,38 +723,3 @@ the search assertion now runs after the event is published, publish URLs
 include the `/publish` suffix, and the blank-header case uses an empty
 `Idempotency-Key` value because the HTTP client rejects whitespace-only
 header values.
-
-## curl examples
-
-Register an attendee:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"full_name":"Test Attendee","email":"new-attendee@example.com","phone":"+250788000111","password":"Password123!"}'
-```
-
-Log in (use a seeded account or the one just registered):
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"attendee1@example.com","password":"Attendee123!"}'
-```
-
-Book tickets and pay for the booking (replace the tokens and IDs with values
-from your login, `GET /api/v1/events` and
-`GET /api/v1/events/{event_id}/ticket-types` responses):
-
-```bash
-# 1. Book (returns the pending booking id)
-curl -X POST http://127.0.0.1:8000/api/v1/bookings \
-  -H "Authorization: Bearer <access_token>" \
-  -H 'Content-Type: application/json' \
-  -d '{"event_id":"<event_id>","items":[{"ticket_type_id":"<ticket_type_id>","quantity":1}]}'
-
-# 2. Pay with an Idempotency-Key (repeating the same key returns the same payment)
-curl -X POST http://127.0.0.1:8000/api/v1/bookings/<booking_id>/pay \
-  -H "Authorization: Bearer <access_token>" \
-  -H "Idempotency-Key: 8f6c2f0a-4a1d-4f6e-9a2b-6d3c1e7b8a90"
-```
